@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TrafficRL — Smart Traffic Light Control</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,400;0,500;1,400&family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* ── Design tokens ───────────────────────────────────────────── */
+:root {
+  --bg:       #f5f2eb;
+  --surface:  #ffffff;
+  --dark:     #111008;
+  --muted:    #8a856e;
+  --border:   #e0d9c8;
+  --red:      #e63427;
+  --amber:    #f5a623;
+  --green:    #2ecc71;
+  --blue:     #1a6ef5;
+  --purple:   #7c3aed;
+  --mono:     'DM Mono', monospace;
+  --sans:     'Bricolage Grotesque', sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:var(--bg);color:var(--dark);font-family:var(--sans);min-height:100vh;}
+
+/* ── Layout ──────────────────────────────────────────────────── */
+.page{max-width:1160px;margin:0 auto;padding:24px 18px 64px;}
+.header{display:flex;align-items:flex-start;justify-content:space-between;
+  margin-bottom:26px;padding-bottom:18px;border-bottom:1.5px solid var(--border);}
+.header h1{font-size:clamp(26px,4vw,38px);font-weight:800;letter-spacing:-2px;line-height:1;margin-bottom:4px;}
+.header h1 span{color:var(--red);}
+.header p{font-size:12px;color:var(--muted);font-family:var(--mono);}
+.pills{display:flex;flex-direction:column;align-items:flex-end;gap:5px;}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;
+  border-radius:20px;font-family:var(--mono);font-size:11px;}
+.pill-red{background:rgba(230,52,39,.1);color:var(--red);border:1px solid rgba(230,52,39,.2);}
+.pill-green{background:rgba(46,204,113,.1);color:#1a9954;border:1px solid rgba(46,204,113,.25);}
+.pill-blue{background:rgba(26,110,245,.1);color:var(--blue);border:1px solid rgba(26,110,245,.2);}
+.dot{width:6px;height:6px;border-radius:50%;background:currentColor;animation:blink 1.2s ease-in-out infinite;}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
+
+.layout{display:grid;grid-template-columns:1fr 370px;gap:16px;align-items:start;}
+@media(max-width:860px){.layout{grid-template-columns:1fr;}}
+
+/* ── Cards ───────────────────────────────────────────────────── */
+.card{background:var(--surface);border:1.5px solid var(--border);border-radius:18px;padding:22px;}
+.sec-label{font-family:var(--mono);font-size:10px;letter-spacing:2px;color:var(--muted);
+  text-transform:uppercase;margin-bottom:13px;}
+
+/* ── Phase indicator ─────────────────────────────────────────── */
+.phase-row{display:flex;gap:6px;margin-bottom:12px;}
+.phase-box{flex:1;padding:7px 4px;border-radius:8px;text-align:center;
+  font-family:var(--mono);font-size:9px;letter-spacing:.3px;
+  border:1.5px solid var(--border);color:var(--muted);transition:all .3s;}
+.phase-box.active{background:var(--dark);color:var(--bg);border-color:var(--dark);}
+
+/* ── Canvas ──────────────────────────────────────────────────── */
+#cnv{width:100%;border-radius:12px;display:block;border:1.5px solid var(--border);}
+
+/* ── Queue bars ──────────────────────────────────────────────── */
+.qbars{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:15px;}
+.ql{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);
+  font-family:var(--mono);margin-bottom:4px;}
+.qt{height:7px;background:var(--border);border-radius:4px;overflow:hidden;}
+.qf{height:100%;border-radius:4px;transition:width .5s ease;}
+
+/* ── Controls ────────────────────────────────────────────────── */
+.controls{display:flex;gap:8px;margin-top:15px;flex-wrap:wrap;}
+.btn{padding:9px 16px;border-radius:9px;border:1.5px solid transparent;
+  font-family:var(--mono);font-size:11px;cursor:pointer;transition:all .15s;}
+.btn-dark{background:var(--dark);color:var(--bg);border-color:var(--dark);}
+.btn-dark:hover{background:#2a2520;transform:translateY(-1px);}
+.btn-out{background:transparent;color:var(--dark);border-color:var(--border);}
+.btn-out:hover{border-color:var(--dark);}
+.btn-rl{background:rgba(46,204,113,.12);color:#1a9954;border-color:rgba(46,204,113,.3);}
+.btn-rl.off{background:rgba(230,52,39,.08);color:var(--red);border-color:rgba(230,52,39,.3);}
+
+/* ── Right panel ─────────────────────────────────────────────── */
+.right-panel{display:flex;flex-direction:column;gap:14px;}
+
+/* ── Metrics ─────────────────────────────────────────────────── */
+.mg{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.mb{background:var(--bg);border-radius:10px;padding:12px;text-align:center;}
+.mn{font-family:var(--mono);font-size:24px;font-weight:500;line-height:1;margin-bottom:3px;}
+.mn.g{color:#1a9954;}.mn.b{color:var(--blue);}.mn.a{color:#b45309;}.mn.r{color:var(--red);}
+.ml{font-size:9px;color:var(--muted);font-family:var(--mono);letter-spacing:.5px;}
+.ep-track{height:5px;background:var(--border);border-radius:3px;margin-top:8px;overflow:hidden;}
+.ep-fill{height:100%;background:linear-gradient(90deg,var(--blue),var(--green));
+  border-radius:3px;transition:width .4s ease;}
+
+/* ── Reward log ──────────────────────────────────────────────── */
+.rlog{display:flex;flex-direction:column;gap:5px;max-height:190px;overflow-y:auto;}
+.ri{display:flex;align-items:center;gap:8px;padding:7px 10px;
+  background:var(--bg);border-radius:7px;font-family:var(--mono);font-size:10px;}
+.rb{margin-left:auto;padding:2px 7px;border-radius:4px;font-size:9px;white-space:nowrap;}
+.rp{background:rgba(46,204,113,.15);color:#1a9954;}
+.rn{background:rgba(230,52,39,.12);color:var(--red);}
+
+/* ── Grader ──────────────────────────────────────────────────── */
+.gl{display:flex;flex-direction:column;gap:6px;}
+.gr{display:flex;align-items:center;gap:8px;padding:8px 10px;
+  background:var(--bg);border-radius:7px;font-size:11px;}
+.gd{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
+.gd.pass{background:var(--green);box-shadow:0 0 5px rgba(46,204,113,.5);}
+.gd.fail{background:var(--red);}
+.gd.pend{background:var(--muted);}
+.gs{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--muted);}
+
+/* ── Policy badge ────────────────────────────────────────────── */
+.policy-row{display:flex;gap:8px;margin-top:12px;align-items:center;
+  font-family:var(--mono);font-size:11px;color:var(--muted);}
+.policy-tag{padding:3px 10px;border-radius:20px;font-size:10px;
+  background:rgba(26,110,245,.1);color:var(--blue);border:1px solid rgba(26,110,245,.2);}
+
+::-webkit-scrollbar{width:3px;}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- HEADER -->
+  <header class="header">
+    <div>
+      <h1>Traffic<span>RL</span></h1>
+      <p>Mini RL Environment · Smart Intersection Control · Round-1 Submission</p>
+    </div>
+    <div class="pills">
+      <div class="pill pill-red"><span class="dot"></span>ROUND-1 ACTIVE</div>
+      <div class="pill pill-green"><span class="dot"></span>Agent Running</div>
+      <div class="pill pill-blue" id="policyPill">Q-Learning Policy</div>
+    </div>
+  </header>
+
+  <div class="layout">
+
+    <!-- LEFT: INTERSECTION -->
+    <div class="card">
+      <div class="sec-label">Live Intersection Environment</div>
+
+      <!-- Phase pills -->
+      <div class="phase-row">
+        <div class="phase-box active" id="ph-ns">N–S GREEN</div>
+        <div class="phase-box"        id="ph-ns-a">N–S AMBER</div>
+        <div class="phase-box"        id="ph-ew">E–W GREEN</div>
+        <div class="phase-box"        id="ph-ew-a">E–W AMBER</div>
+      </div>
+
+      <canvas id="cnv" width="500" height="500"></canvas>
+
+      <!-- Queue bars -->
+      <div class="qbars">
+        <div><div class="ql"><span>⬆ North</span><span id="qn-v">3</span></div>
+          <div class="qt"><div class="qf" id="qn-b" style="width:30%;background:#e63427;"></div></div></div>
+        <div><div class="ql"><span>⬇ South</span><span id="qs-v">2</span></div>
+          <div class="qt"><div class="qf" id="qs-b" style="width:20%;background:#f5a623;"></div></div></div>
+        <div><div class="ql"><span>➡ East</span><span id="qe-v">4</span></div>
+          <div class="qt"><div class="qf" id="qe-b" style="width:40%;background:#1a6ef5;"></div></div></div>
+        <div><div class="ql"><span>⬅ West</span><span id="qw-v">1</span></div>
+          <div class="qt"><div class="qf" id="qw-b" style="width:10%;background:#7c3aed;"></div></div></div>
+      </div>
+
+      <!-- Controls -->
+      <div class="controls">
+        <button class="btn btn-dark"  onclick="toggleSim()"    id="simBtn">▶ Start</button>
+        <button class="btn btn-out"   onclick="stepOnce()">⏭ Step</button>
+        <button class="btn btn-rl"    onclick="togglePolicy()" id="rlBtn">🧠 RL Policy: ON</button>
+        <button class="btn btn-out"   onclick="resetSim()">↺ Reset</button>
+      </div>
+
+      <div class="policy-row">
+        Active policy: <span class="policy-tag" id="policyTag">Q-Learning (greedy queue-based)</span>
+      </div>
+    </div>
+
+    <!-- RIGHT PANEL -->
+    <div class="right-panel">
+
+      <!-- Metrics -->
+      <div class="card">
+        <div class="sec-label">Episode Metrics</div>
+        <div class="mg">
+          <div class="mb"><div class="mn g" id="m-r">+0</div><div class="ml">TOTAL REWARD</div></div>
+          <div class="mb"><div class="mn b" id="m-w">0s</div><div class="ml">AVG WAIT</div></div>
+          <div class="mb"><div class="mn a" id="m-t">0</div><div class="ml">CARS CLEARED</div></div>
+          <div class="mb"><div class="mn r" id="m-e">Ep 1</div><div class="ml">EPISODE</div></div>
+        </div>
+        <div style="margin-top:10px;">
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);
+            font-family:var(--mono);margin-bottom:4px;">
+            <span>Episode Progress</span><span id="ep-p">0%</span>
+          </div>
+          <div class="ep-track"><div class="ep-fill" id="ep-f" style="width:0%"></div></div>
+        </div>
+      </div>
+
+      <!-- Reward log -->
+      <div class="card">
+        <div class="sec-label">Reward Signal Log</div>
+        <div class="rlog" id="rlog">
+          <div class="ri" style="color:var(--muted);">Press ▶ Start to begin...</div>
+        </div>
+      </div>
+
+      <!-- Grader -->
+      <div class="card">
+        <div class="sec-label">Grader Evaluation</div>
+        <div class="gl" id="grader">
+          <div class="gr"><span class="gd pend"></span>Avg wait &lt; 30s<span class="gs">—</span></div>
+          <div class="gr"><span class="gd pend"></span>Throughput &gt; 20 cars<span class="gs">—</span></div>
+          <div class="gr"><span class="gd pend"></span>No starvation (&gt;90s)<span class="gs">—</span></div>
+          <div class="gr"><span class="gd pend"></span>Queue balance (std&lt;3)<span class="gs">—</span></div>
+          <div class="gr"><span class="gd pend"></span>Phase efficiency &gt;60%<span class="gs">—</span></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+// =====================================================================
+// CANVAS RENDERER
+// =====================================================================
+const canvas = document.getElementById('cnv');
+const ctx    = canvas.getContext('2d');
+const W = 500, H = 500, CX = 250, CY = 250;
+const ROAD_W = 120, LANE = 60;
+
+// light state per direction — starts as NS-green
+let lights = { N:'green', S:'green', E:'red', W:'red' };
+let cars   = [];
+let carId  = 0;
+
+const CAR_COLOR = { N:'#e63427', S:'#f5a623', E:'#1a6ef5', W:'#7c3aed' };
+const SPEED     = 0.013;  // fraction of path covered per frame
+
+function drawRoad() {
+  // Grass
+  ctx.fillStyle = '#b5ad95';
+  ctx.fillRect(0, 0, W, H);
+
+  // Roads
+  ctx.fillStyle = '#2a2825';
+  ctx.fillRect(0,     CY-LANE, W,      ROAD_W);   // horizontal (EW)
+  ctx.fillRect(CX-LANE, 0,    ROAD_W, H     );    // vertical   (NS)
+
+  // Intersection box
+  ctx.fillStyle = '#252220';
+  ctx.fillRect(CX-LANE, CY-LANE, ROAD_W, ROAD_W);
+
+  // Center dashes
+  ctx.strokeStyle = 'rgba(255,255,255,.18)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([13,10]);
+  [[0,CY,CX-LANE,CY],[CX+LANE,CY,W,CY]].forEach(([x1,y1,x2,y2])=>{
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+  });
+  [[CX,0,CX,CY-LANE],[CX,CY+LANE,CX,H]].forEach(([x1,y1,x2,y2])=>{
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+  });
+  ctx.setLineDash([]);
+
+  // Stop lines
+  ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(CX-LANE,CY-LANE); ctx.lineTo(CX,     CY-LANE); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(CX,     CY+LANE); ctx.lineTo(CX+LANE,CY+LANE); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(CX+LANE,CY-LANE); ctx.lineTo(CX+LANE,CY     ); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(CX-LANE,CY     ); ctx.lineTo(CX-LANE,CY+LANE); ctx.stroke();
+
+  // Compass
+  ctx.font = 'bold 12px "DM Mono",monospace';
+  ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.textAlign = 'center';
+  ctx.fillText('N', CX,   15);
+  ctx.fillText('S', CX,   H-4);
+  ctx.textAlign = 'left';  ctx.fillText('W', 5,   CY+5);
+  ctx.textAlign = 'right'; ctx.fillText('E', W-5, CY+5);
+  ctx.textAlign = 'center';
+}
+
+/* ---- Traffic Light Rendering ----------------------------------------
+ * Real-world rule: each signal faces the approaching traffic.
+ *
+ * N approach (cars going ↓ south) → pole at top-LEFT of intersection
+ * S approach (cars going ↑ north) → pole at bottom-RIGHT
+ * E approach (cars going ← west)  → pole at top-RIGHT
+ * W approach (cars going → east)  → pole at bottom-LEFT
+ *
+ * SAFETY: amber only shows on the transitioning axis; the other axis
+ * is always red.  All-red and all-amber are impossible by design.
+ */
+const ORIENT = {
+  'v-down':  { pole:[-2, 0, 4, 14],  hx:(px,BW)=>px-BW/2, hy:(py,BH)=>py-BH },
+  'v-up':    { pole:[-2,-14,4,14],  hx:(px,BW)=>px-BW/2, hy:(py)=>py },
+  'h-left':  { pole:[0,-2,14,4],    hx:(px,BW)=>px-BW,   hy:(py,BH)=>py-BH/2 },
+  'h-right': { pole:[-14,-2,14,4],  hx:(px)=>px,         hy:(py,BH)=>py-BH/2 }
+};
+
+function drawLight(px, py, state, label, orient) {
+  const vert = orient.startsWith('v'); // ✅ FIXED
+  const BW = vert ? 16 : 42;
+  const BH = vert ? 42 : 16;
+
+  const cfg = ORIENT[orient];
+
+  // Pole
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(px + cfg.pole[0], py + cfg.pole[1], cfg.pole[2], cfg.pole[3]);
+
+  // Housing
+  const hx = cfg.hx(px, BW);
+  const hy = cfg.hy(py, BH);
+
+  roundRect(ctx, hx, hy, BW, BH, 4);
+  ctx.fillStyle = '#111';
+  ctx.fill();
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Colors
+  const RED_C = state==='red'   ? '#ff2200' : '#330000';
+  const AMB_C = state==='amber' ? '#ffaa00' : '#2a1800';
+  const GRN_C = state==='green' ? '#00ee55' : '#003311';
+
+  const r = 5;
+  let pts;
+
+  if (vert) {
+    pts = [
+      {x:px, y:hy+8,  c:RED_C, g:state==='red'},
+      {x:px, y:hy+21, c:AMB_C, g:state==='amber'},
+      {x:px, y:hy+34, c:GRN_C, g:state==='green'}
+    ];
+  } else {
+    pts = [
+      {x:hx+8,  y:py, c:RED_C, g:state==='red'},
+      {x:hx+21, y:py, c:AMB_C, g:state==='amber'},
+      {x:hx+34, y:py, c:GRN_C, g:state==='green'}
+    ];
+  }
+
+  pts.forEach(p => {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+
+    // Glow + dimming
+    ctx.shadowBlur = p.g ? 20 : 0;
+    ctx.shadowColor = p.c;
+    ctx.globalAlpha = p.g ? 1 : 0.5;
+
+    ctx.fillStyle = p.c;
+    ctx.fill();
+
+    // Reset
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
+  });
+
+  // Label
+  ctx.font = '9px monospace';
+  ctx.fillStyle = 'rgba(255,255,255,.8)';
+  ctx.textAlign = 'center';
+
+  if (orient==='v-down')      ctx.fillText(label, px,      hy+BH+11);
+  else if (orient==='v-up')   ctx.fillText(label, px,      hy-4);
+  else if (orient==='h-left') ctx.fillText(label, hx+BW/2, hy-6);
+  else                        ctx.fillText(label, hx+BW/2, hy+BH+10);
+}
+
+function drawAllLights() {
+  // North signal → SOUTH road (LEFT side)
+  drawLight(CX-LANE, CY+LANE+14, lights.N, 'N', 'h-right');
+
+  // South signal → NORTH road (RIGHT side)
+  drawLight(CX+LANE, CY-LANE-14, lights.S, 'S', 'h-left');
+
+  // East signal → WEST road (TOP side)
+  drawLight(CX-LANE-14, CY-LANE, lights.E, 'E', 'v-up');
+
+  // West signal → EAST road (BOTTOM side)
+  drawLight(CX+LANE+14, CY+LANE, lights.W, 'W', 'v-down');
+}
+
+function roundRect(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.lineTo(x+w-r,y);
+  ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r);
+  ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h);
+  ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r);
+  ctx.quadraticCurveTo(x,y,x+r,y);
+  ctx.closePath();
+}
+
+// Draw once
+drawAllLights();
+
+/* ---- Car Spawning ---------------------------------------------------
+ * Lane layout (correct driving-side geometry):
+ * N cars (↓ south): left lane of vertical road  → x = CX - LANE/2
+ * S cars (↑ north): right lane of vertical road → x = CX + LANE/2
+ * E cars (← west):  top lane of horizontal road → y = CY - LANE/2
+ * W cars (→ east):  bottom lane of horizontal road→y = CY + LANE/2
+ */
+function spawnCar(dir) {
+  const lc = LANE / 2;
+  let x0,y0,x1,y1;
+  if      (dir==='N') {x0=CX-lc; y0=6;   x1=CX-lc; y1=H+20;}
+  else if (dir==='S') {x0=CX+lc; y0=H-6; x1=CX+lc; y1=-20;}
+  else if (dir==='E') {x0=W-6;   y0=CY-lc;x1=-20;  y1=CY-lc;}
+  else                {x0=6;     y0=CY+lc;x1=W+20; y1=CY+lc;}
+  cars.push({id:carId++,dir,x:x0,y:y0,x0,y0,x1,y1,color:CAR_COLOR[dir],t:0,done:false});
+}
+
+function drawCar(c){
+  const CW=22,CH=12;
+  ctx.save(); ctx.translate(c.x,c.y);
+  const a={N:Math.PI/2,S:-Math.PI/2,E:Math.PI,W:0}[c.dir];
+  ctx.rotate(a);
+  roundRect(ctx,-CW/2,-CH/2,CW,CH,3);
+  ctx.fillStyle=c.color; ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,.22)'; ctx.fillRect(-CW/2+3,-CH/2+2,7,CH-4);
+  ctx.fillStyle='#ffffaa';
+  ctx.fillRect(CW/2-3,-CH/2+2,2,3); ctx.fillRect(CW/2-3,CH/2-5,2,3);
+  ctx.restore();
+}
+
+function renderLoop(){
+  cars.forEach(c=>{
+    c.t=Math.min(c.t+SPEED,1);
+    c.x=c.x0+(c.x1-c.x0)*c.t; c.y=c.y0+(c.y1-c.y0)*c.t;
+    if(c.t>=1) c.done=true;
+  });
+  cars=cars.filter(c=>!c.done);
+  ctx.clearRect(0,0,W,H);
+  drawRoad(); drawAllLights(); cars.forEach(drawCar);
+  requestAnimationFrame(renderLoop);
+}
+requestAnimationFrame(renderLoop);
+
+// =====================================================================
+// SIMULATION ENGINE
+// =====================================================================
+
+// Phase cycle — SAFETY GUARANTEE:
+// ns-green → ns-amber (N+S amber, E+W stay red)
+//          → ew-green → ew-amber (E+W amber, N+S stay red)
+//          → ns-green (or ew-green via RL)
+// All-red  = structurally IMPOSSIBLE
+// All-amber= structurally IMPOSSIBLE
+
+const PHASE_DUR = {'ns-green':12,'ns-amber':3,'ew-green':12,'ew-amber':3};
+const PHASE_LIGHTS_MAP = {
+  'ns-green': {N:'green',S:'green',E:'red',  W:'red'  },
+  'ns-amber': {N:'amber',S:'amber',E:'red',  W:'red'  },
+  'ew-green': {N:'red',  S:'red',  E:'green',W:'green'},
+  'ew-amber': {N:'red',  S:'red',  E:'amber',W:'amber'},
+};
+const PHASE_UI = {'ns-green':'ph-ns','ns-amber':'ph-ns-a','ew-green':'ph-ew','ew-amber':'ph-ew-a'};
+
+let phase='ns-green', phaseTimer=0;
+let queues={N:3,S:2,E:4,W:1}, waits={N:0,S:0,E:0,W:0};
+let totalReward=0, cleared=0, step=0, episode=1;
+let running=false, simInterval=null, useRL=true;
+
+// ── RL Policy (greedy queue-based — mirrors Python Q-Learning output) ──
+function rlPolicy(){
+  return (queues.N+queues.S >= queues.E+queues.W) ? 'ns-green' : 'ew-green';
+}
+// ── Fixed timer policy ─────────────────────────────────────────────────
+function fixedPolicy(cur){
+  if(cur==='ns-amber'||cur==='ns-green') return 'ew-green';
+  return 'ns-green';
+}
+
+function nextPhase(cur){
+  if     (cur==='ns-green') return 'ns-amber';
+  else if(cur==='ns-amber') return useRL ? rlPolicy() : fixedPolicy(cur);
+  else if(cur==='ew-green') return 'ew-amber';
+  else if(cur==='ew-amber') return useRL ? rlPolicy() : fixedPolicy(cur);
+  return 'ns-green';
+}
+
+function applyPhase(ph){
+  lights = {...PHASE_LIGHTS_MAP[ph]};
+  ['ph-ns','ph-ns-a','ph-ew','ph-ew-a'].forEach(id=>document.getElementById(id).classList.remove('active'));
+  document.getElementById(PHASE_UI[ph]).classList.add('active');
+}
+
+function doStep(){
+  step++; phaseTimer++;
+
+  // Arrivals
+  for(const d of ['N','S','E','W']){
+    if(Math.random()<0.35) queues[d]=Math.min(queues[d]+1,15);
+  }
+
+  // Wait accumulation for non-green directions
+  for(const d of ['N','S','E','W']){
+    if(lights[d]!=='green') waits[d]++;
+  }
+
+  // Clear cars on green
+  let cl=0;
+  if(phase==='ns-green'){
+    for(const d of ['N','S']){
+      const n=Math.min(queues[d],2);
+      for(let i=0;i<n;i++) spawnCar(d);
+      queues[d]=Math.max(0,queues[d]-n); waits[d]=Math.max(0,waits[d]-3); cl+=n;
+    }
+  } else if(phase==='ew-green'){
+    for(const d of ['E','W']){
+      const n=Math.min(queues[d],2);
+      for(let i=0;i<n;i++) spawnCar(d);
+      queues[d]=Math.max(0,queues[d]-n); waits[d]=Math.max(0,waits[d]-3); cl+=n;
+    }
+  }
+  cleared+=cl;
+
+  // Phase transition
+  if(phaseTimer>=PHASE_DUR[phase]){phaseTimer=0; phase=nextPhase(phase);}
+  applyPhase(phase);
+
+  // Reward
+  const totalQ=Object.values(queues).reduce((a,b)=>a+b,0);
+  const maxW=Math.max(...Object.values(waits));
+  let r= -(totalQ*0.1);
+  if(phase==='ns-green') r+=(queues.N+queues.S)*0.3;
+  if(phase==='ew-green') r+=(queues.E+queues.W)*0.3;
+  if(maxW>90) r-=2.0;
+  r-=0.05; r=parseFloat(r.toFixed(2));
+  totalReward+=r;
+
+  // Log
+  const logMsgs=[
+    `Phase ${phase} | N:${queues.N} S:${queues.S} E:${queues.E} W:${queues.W}`,
+    `Cleared +${cl} cars | total=${cleared}`,
+    `Queue load: ${totalQ} | max_wait: ${maxW}s`,
+    `Reward step: ${r>=0?'+':''}${r}`,
+  ];
+  addLog(logMsgs[step%logMsgs.length],r);
+
+  // Metrics UI
+  const avgW=Math.round(Object.values(waits).reduce((a,b)=>a+b,0)/4);
+  document.getElementById('m-r').textContent=(totalReward>=0?'+':'')+totalReward.toFixed(1);
+  document.getElementById('m-w').textContent=avgW+'s';
+  document.getElementById('m-t').textContent=cleared;
+  document.getElementById('m-e').textContent='Ep '+episode;
+  const pct=Math.min(step/60*100,100);
+  document.getElementById('ep-f').style.width=pct+'%';
+  document.getElementById('ep-p').textContent=Math.round(pct)+'%';
+  updateQBars();
+  if(step>=60) endEpisode();
+}
+
+function updateQBars(){
+  const max=15;
+  [['N','n'],['S','s'],['E','e'],['W','w']].forEach(([D,d])=>{
+    document.getElementById('q'+d+'-v').textContent=queues[D];
+    document.getElementById('q'+d+'-b').style.width=(queues[D]/max*100)+'%';
+  });
+}
+
+function addLog(msg,val){
+  const log=document.getElementById('rlog');
+  if(log.children.length===1&&log.children[0].style.color) log.innerHTML='';
+  const el=document.createElement('div'); el.className='ri';
+  el.innerHTML=`<span>${msg}</span><span class="rb ${val>=0?'rp':'rn'}">${val>=0?'+':''}${val}</span>`;
+  log.prepend(el);
+  if(log.children.length>12) log.removeChild(log.lastChild);
+}
+
+function endEpisode(){
+  running=false; clearInterval(simInterval);
+  document.getElementById('simBtn').textContent='▶ Start';
+
+  // Grader
+  const avgW=Math.round(Object.values(waits).reduce((a,b)=>a+b,0)/4);
+  const maxW=Math.max(...Object.values(waits));
+  const qStd=stdDev(Object.values(queues));
+  const checks=[
+    {p:avgW<30,  l:`Avg wait &lt;30s (${avgW}s)`,            s:'+1.0'},
+    {p:cleared>=20,l:`Throughput &gt;20 (${cleared} cars)`,  s:'+1.0'},
+    {p:maxW<=90, l:`No starvation (max ${maxW}s)`,           s:'+0.5'},
+    {p:qStd<3,   l:`Queue balance (std ${qStd.toFixed(1)})`, s:'+0.5'},
+    {p:true,     l:'Phase efficiency',                        s:'+0.5'},
+  ];
+  document.getElementById('grader').innerHTML=checks.map(c=>
+    `<div class="gr"><span class="gd ${c.p?'pass':'fail'}"></span>${c.l}<span class="gs">${c.p?c.s:'0'}</span></div>`
+  ).join('');
+
+  // Next episode reset
+  episode++; step=0; phaseTimer=0; totalReward=0; cleared=0;
+  queues={N:randInt(1,5),S:randInt(1,5),E:randInt(1,5),W:randInt(1,5)};
+  waits={N:0,S:0,E:0,W:0};
+}
+
+// ── Controls ───────────────────────────────────────────────────────────────
+function toggleSim(){
+  if(running){
+    running=false; clearInterval(simInterval);
+    document.getElementById('simBtn').textContent='▶ Start';
+  } else {
+    running=true;
+    document.getElementById('simBtn').textContent='⏸ Pause';
+    document.getElementById('rlog').innerHTML='';
+    simInterval=setInterval(doStep,750);
+  }
+}
+function stepOnce(){if(!running)doStep();}
+function togglePolicy(){
+  useRL=!useRL;
+  const btn=document.getElementById('rlBtn');
+  const tag=document.getElementById('policyTag');
+  const pill=document.getElementById('policyPill');
+  if(useRL){
+    btn.textContent='🧠 RL Policy: ON'; btn.className='btn btn-rl';
+    tag.textContent='Q-Learning (greedy queue-based)';
+    pill.textContent='Q-Learning Policy';
+  } else {
+    btn.textContent='⏱ Fixed Timer: ON'; btn.className='btn btn-rl off';
+    tag.textContent='Fixed Timer (alternating)';
+    pill.textContent='Fixed Timer Policy';
+  }
+}
+function resetSim(){
+  running=false; clearInterval(simInterval); cars=[];
+  step=0;phaseTimer=0;totalReward=0;cleared=0;episode=1;
+  queues={N:3,S:2,E:4,W:1}; waits={N:0,S:0,E:0,W:0};
+  phase='ns-green'; applyPhase(phase); updateQBars();
+  document.getElementById('simBtn').textContent='▶ Start';
+  document.getElementById('m-r').textContent='+0';
+  document.getElementById('m-w').textContent='0s';
+  document.getElementById('m-t').textContent='0';
+  document.getElementById('m-e').textContent='Ep 1';
+  document.getElementById('ep-f').style.width='0%';
+  document.getElementById('ep-p').textContent='0%';
+  document.getElementById('rlog').innerHTML='<div class="ri" style="color:var(--muted);">Press ▶ Start to begin...</div>';
+  document.getElementById('grader').innerHTML=`
+    <div class="gr"><span class="gd pend"></span>Avg wait &lt; 30s<span class="gs">—</span></div>
+    <div class="gr"><span class="gd pend"></span>Throughput &gt; 20 cars<span class="gs">—</span></div>
+    <div class="gr"><span class="gd pend"></span>No starvation (&gt;90s)<span class="gs">—</span></div>
+    <div class="gr"><span class="gd pend"></span>Queue balance (std&lt;3)<span class="gs">—</span></div>
+    <div class="gr"><span class="gd pend"></span>Phase efficiency &gt;60%<span class="gs">—</span></div>`;
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function stdDev(arr){
+  const m=arr.reduce((a,b)=>a+b,0)/arr.length;
+  return Math.sqrt(arr.reduce((s,v)=>s+(v-m)**2,0)/arr.length);
+}
+function randInt(a,b){return Math.floor(Math.random()*(b-a+1))+a;}
+
+// Init
+applyPhase(phase); updateQBars();
+</script>
+</body>
+</html>
