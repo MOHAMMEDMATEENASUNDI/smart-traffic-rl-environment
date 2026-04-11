@@ -1,5 +1,4 @@
 # openenv.yaml — TrafficRL Environment Specification
-# This file is read by `openenv validate` to check compliance.
 
 name: TrafficRL
 version: "1.0.0"
@@ -10,12 +9,20 @@ description: >
 author: Mateen-AI
 license: MIT
 
+# ── Server entry point (required for multi-mode deployment) ───────────────
+server:
+  module: server
+  app: app
+  host: "0.0.0.0"
+  port: 7860
+  entry_point: "server/app.py"
+
 # ── Environment Details ────────────────────────────────────────────────────
 environment:
-  type: sequential          # agent acts step-by-step
-  episode_length: 60        # steps per episode
-  stochastic: true          # car arrivals are random (p=0.35 per direction)
-  reward_type: dense        # reward given every step (not only at termination)
+  type: sequential
+  episode_length: 60
+  stochastic: true
+  reward_type: dense
   reward_range: [-20.0, 10.0]
 
   observation_space:
@@ -25,84 +32,41 @@ environment:
     low: 0
     high: 15
     labels: [queue_N, queue_S, queue_E, queue_W]
-    description: >
-      Queue lengths (number of waiting cars) for each direction:
-      North, South, East, West. Each value is clipped to [0, 15].
 
   action_space:
     type: discrete
     n: 2
     labels:
-      - prefer_NS_green    # action=0: North-South axis gets green next cycle
-      - prefer_EW_green    # action=1: East-West axis gets green next cycle
-    description: >
-      The action is advisory — it is applied when the current phase
-      naturally completes. This prevents instantaneous unsafe switches.
+      - prefer_NS_green
+      - prefer_EW_green
 
-# ── Signal Safety Guarantee ────────────────────────────────────────────────
+# ── Signal Safety ─────────────────────────────────────────────────────────
 safety:
-  all_red_possible: false    # structurally impossible by phase design
-  all_amber_possible: false  # structurally impossible by phase design
-  phase_cycle: >
-    ns-green(12) → ns-amber(3) → ew-green(12) → ew-amber(3) → repeat
-    During amber: only the transitioning axis is amber; the other stays red.
+  all_red_possible: false
+  all_amber_possible: false
 
-# ── API Endpoints ──────────────────────────────────────────────────────────
+# ── API Endpoints ─────────────────────────────────────────────────────────
 endpoints:
-  base_url: "http://localhost:7860"   # override with HF Space URL in production
+  base_url: "http://localhost:7860"
 
   reset:
     method: POST
     path: /reset
     body: {}
-    returns:
-      observation: "list[int] length 4"
-      phase: "str — current signal phase"
-      lights: "dict — light color per direction"
-      queues: "dict — queue length per direction"
-      step: int
-      done: bool
 
   step:
     method: POST
     path: /step
     body:
-      action: "int  (0 or 1)"
-    returns:
-      observation: "list[int] length 4"
-      reward: float
-      done: bool
-      info:
-        phase: str
-        lights: dict
-        queues: dict
-        wait_times: dict
-        cars_cleared: int
-        ep_cleared: int
-        step: int
-        max_wait: int
-        total_queue: int
+      action: "int (0 or 1)"
 
   state:
     method: GET
     path: /state
-    returns:
-      observation: "list[int] length 4"
-      phase: str
-      lights: dict
-      queues: dict
-      wait_times: dict
-      step: int
-      done: bool
-      ep_cleared: int
-      avg_reward: float
 
   health:
     method: GET
     path: /health
-    returns:
-      status: "ok"
-      service: "TrafficRL"
 
   info:
     method: GET
@@ -116,84 +80,26 @@ endpoints:
     method: POST
     path: /grade
 
-# ── Tasks & Graders ───────────────────────────────────────────────────────
+# ── Tasks ─────────────────────────────────────────────────────────────────
 tasks:
   - id: easy
     name: Minimize Average Wait Time
-    description: >
-      Keep the average wait time across all 4 directions
-      below 20 steps per episode.
     metric: avg_wait_time
-    threshold: 20           # average steps waiting
-    reward_type: dense
+    threshold: 20
     max_score: 1.0
-    grader_checks:
-      - check: "avg_wait < 20 steps"
-        points: 1.0
 
   - id: medium
     name: Maximize Throughput
-    description: >
-      Clear more than 30 cars during a 60-step episode
-      while keeping average wait below 30 steps.
     metric: cars_cleared
     threshold: 30
-    reward_type: dense
     max_score: 2.0
-    grader_checks:
-      - check: "cars_cleared >= 30"
-        points: 1.5
-      - check: "avg_wait < 30 steps"
-        points: 0.5
 
   - id: hard
     name: Avoid Starvation and Balance Queues
-    description: >
-      No direction may wait more than 90 steps (starvation),
-      final queue standard deviation must be below 2.0,
-      and at least 20 cars must be cleared.
     metric: starvation_and_balance
-    threshold:
-      max_wait: 90
-      queue_std: 2.0
-      min_cleared: 20
-    reward_type: dense
     max_score: 3.0
-    grader_checks:
-      - check: "max_wait <= 90 steps"
-        points: 1.0
-      - check: "queue std-dev < 2.0"
-        points: 1.0
-      - check: "cars_cleared >= 20"
-        points: 1.0
 
-# ── Reward Function ────────────────────────────────────────────────────────
-reward_function:
-  type: dense
-  components:
-    - name: throughput_bonus
-      formula: "+0.40 * cars_cleared_this_step"
-      description: Reward for each car that passes through the green light
-    - name: queue_penalty
-      formula: "-0.10 * total_cars_waiting"
-      description: Penalise long queues every step
-    - name: starvation_penalty
-      formula: "-2.00 if any_direction_waits_more_than_90_steps"
-      description: Hard penalty to prevent unfair lane starvation
-    - name: step_cost
-      formula: "-0.05"
-      description: Constant cost to encourage efficient decisions
-
-# ── Inference Script ───────────────────────────────────────────────────────
+# ── Inference ─────────────────────────────────────────────────────────────
 inference:
   script: inference.py
-  env_vars:
-    API_BASE_URL: "URL of the running environment server"
-    MODEL_NAME:   "LLM model for action selection (default: gpt-4o-mini)"
-    HF_TOKEN:     "HuggingFace token for authenticated spaces"
-    OPENAI_API_KEY: "OpenAI key (optional; falls back to greedy if unset)"
-  logging_format:
-    start: "[START] episode=N task=T policy=P model=M server=URL"
-    step:  "[STEP] step=N obs=[...] action=A reward=R done=B phase=P cleared=C queues=..."
-    end:   "[END] episode=N steps=N total_reward=R total_cleared=N grade=G score=S/M task=T"
   max_runtime_minutes: 20
