@@ -1,56 +1,83 @@
-# ── TrafficRL Dockerfile ───────────────────────────────────────────────────
-# Builds a Python 3.11 container that installs dependencies and
-# runs the full simulation (train + evaluate + compare).
+# ── TrafficRL Dockerfile — HuggingFace Spaces Compatible ──────────────────
+#
+# HF Spaces Docker requirements:
+#   - Must listen on port 7860
+#   - Must run as non-root user (uid 1000)
+#   - CMD must start the server (not a one-shot script)
 #
 # Build:
 #   docker build -t traffic-rl .
 #
-# Run (default — no LLM):
-#   docker run --rm traffic-rl
+# Run locally:
+#   docker run --rm -p 7860:7860 traffic-rl
 #
-# Run with OpenAI scoring:
-#   docker run --rm -e OPENAI_API_KEY=sk-... traffic-rl
-#
-# Run with Anthropic scoring:
-#   docker run --rm -e ANTHROPIC_API_KEY=sk-ant-... traffic-rl
-#
-# Custom flags:
-#   docker run --rm traffic-rl python simulate.py --train 500 --eval 30
+# Test:
+#   curl -X POST http://localhost:7860/reset
+#   curl -X POST http://localhost:7860/step -H "Content-Type: application/json" -d '{"action":0}'
+#   curl http://localhost:7860/state
+#   curl http://localhost:7860/health
 # ──────────────────────────────────────────────────────────────────────────
 
 FROM python:3.11-slim
 
 # Metadata
-LABEL maintainer="TrafficRL"
-LABEL description="Smart Traffic Light Control — Mini RL Environment"
+LABEL maintainer="Mateen-AI"
+LABEL description="TrafficRL — OpenEnv Smart Traffic Light Control"
 
-# System deps (minimal)
+# System packages
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Working directory
+# ── Create non-root user (HF Spaces requirement) ──────────────────────────
+RUN useradd -m -u 1000 appuser
 WORKDIR /app
 
-# Install Python dependencies first (leverages Docker layer cache)
+# ── Install Python dependencies ───────────────────────────────────────────
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --upgrade pip \
+ && pip install --no-cache-dir -r requirements.txt
 
-# Copy project files
-COPY environment.py .
-COPY reward.py      .
-COPY agent.py       .
-COPY grader.py      .
-COPY llm_scorer.py  .
-COPY simulate.py    .
+# ── Copy project files ────────────────────────────────────────────────────
+COPY environment.py  .
+COPY server.py       .
+COPY inference.py    .
+COPY openenv.yaml    .
+COPY reward.py       .
+COPY grader.py       .
+COPY agent.py        .
+COPY simulate.py     .
+COPY llm_scorer.py   .
 
-# Create demo directory (HTML doesn't need to run in Docker)
-RUN mkdir -p demo
+# Copy demo HTML if present (optional, served at /)
+COPY traffic-rl.html . 2>/dev/null || true
 
-# Environment variable defaults (can be overridden at docker run)
+# Copy pre-trained Q-table if present
+COPY q_table.json . 2>/dev/null || true
+
+# Set ownership
+RUN chown -R appuser:appuser /app
+USER appuser
+
+# ── Environment variables ─────────────────────────────────────────────────
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
+ENV PORT=7860
 
-# Default command: train 300 eps, evaluate 20 eps, skip LLM (no key in container)
-# Override at runtime: docker run traffic-rl python simulate.py --train 500 --eval 30
-CMD ["python", "simulate.py", "--train", "300", "--eval", "20", "--no-llm"]
+# ── Expose port ───────────────────────────────────────────────────────────
+EXPOSE 7860
+
+# ── Health check ──────────────────────────────────────────────────────────
+HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
+  CMD curl -f http://localhost:7860/health || exit 1
+
+# ── Start FastAPI server via uvicorn ──────────────────────────────────────
+# --workers 1  : single worker (stateful env, no shared memory)
+# --timeout-keep-alive 75 : keep connections alive for HF proxy
+CMD ["python", "-m", "uvicorn", "server:app", \
+     "--host", "0.0.0.0", \
+     "--port", "7860", \
+     "--workers", "1", \
+     "--timeout-keep-alive", "75", \
+     "--log-level", "info"]
