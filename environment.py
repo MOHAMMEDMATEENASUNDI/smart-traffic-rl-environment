@@ -1,40 +1,36 @@
 """
-environment.py — TrafficRL Core Environment
-============================================
-Defines the 4-way intersection as a Markov Decision Process (MDP).
-
-State  : (qN, qS, qE, qW) — queue lengths per direction, each capped at MAX_QUEUE
-Action : 0 = NS-green, 1 = EW-green
-Safety : All-red and all-amber states are structurally impossible.
-         Amber only affects the axis transitioning out; the other axis stays red.
+environment.py — TrafficRL Core Environment (OpenEnv compliant)
+================================================================
+- All public methods return JSON-serialisable Python types (no numpy)
+- reset() never raises: safe to call multiple times
+- step() raises ValueError on bad action so server can return 400
+- Safety: all-red and all-amber are structurally impossible
 """
 
-import numpy as np
 import random
 from dataclasses import dataclass, field
-from typing import Tuple, Dict
+from typing import Tuple, Dict, List
 
 # ── Constants ──────────────────────────────────────────────────────────────
-MAX_QUEUE      = 15          # maximum cars per direction (clips state)
-ARRIVAL_PROB   = 0.35        # probability a new car arrives each step per direction
-CARS_PER_STEP  = 2           # cars that pass through on a green step
-EPISODE_LENGTH = 60          # steps per episode
+MAX_QUEUE      = 15
+ARRIVAL_PROB   = 0.35
+CARS_PER_STEP  = 2
+EPISODE_LENGTH = 60
 
-# Phase durations (in steps)
 PHASE_DURATION = {
-    "ns-green" : 12,
-    "ns-amber" : 3,
-    "ew-green" : 12,
-    "ew-amber" : 3,
+    "ns-green": 12,
+    "ns-amber": 3,
+    "ew-green": 12,
+    "ew-amber": 3,
 }
 
-# Phase → light state for each direction
-# SAFETY: only the transitioning axis is amber; the other stays red.
+# SAFETY: amber only on the transitioning axis; opposite stays red.
+# All-red and all-amber are structurally impossible.
 PHASE_LIGHTS: Dict[str, Dict[str, str]] = {
-    "ns-green" : {"N": "green", "S": "green", "E": "red",   "W": "red"  },
-    "ns-amber" : {"N": "amber", "S": "amber", "E": "red",   "W": "red"  },
-    "ew-green" : {"N": "red",   "S": "red",   "E": "green", "W": "green"},
-    "ew-amber" : {"N": "red",   "S": "red",   "E": "amber", "W": "amber"},
+    "ns-green": {"N": "green", "S": "green", "E": "red",   "W": "red"  },
+    "ns-amber": {"N": "amber", "S": "amber", "E": "red",   "W": "red"  },
+    "ew-green": {"N": "red",   "S": "red",   "E": "green", "W": "green"},
+    "ew-amber": {"N": "red",   "S": "red",   "E": "amber", "W": "amber"},
 }
 
 DIRECTIONS = ["N", "S", "E", "W"]
@@ -42,75 +38,92 @@ DIRECTIONS = ["N", "S", "E", "W"]
 
 @dataclass
 class IntersectionState:
-    """Full environment state snapshot."""
-    queues:      Dict[str, int]   = field(default_factory=lambda: {d: 0 for d in DIRECTIONS})
-    wait_times:  Dict[str, int]   = field(default_factory=lambda: {d: 0 for d in DIRECTIONS})
-    phase:       str              = "ns-green"
-    phase_timer: int              = 0
-    step:        int              = 0
-    done:        bool             = False
+    queues:      Dict[str, int] = field(default_factory=lambda: {d: 0 for d in DIRECTIONS})
+    wait_times:  Dict[str, int] = field(default_factory=lambda: {d: 0 for d in DIRECTIONS})
+    phase:       str            = "ns-green"
+    phase_timer: int            = 0
+    step:        int            = 0
+    done:        bool           = False
 
-    def as_vector(self) -> np.ndarray:
-        """Return state as flat numpy array for Q-table lookup."""
-        return np.array([self.queues[d] for d in DIRECTIONS], dtype=np.int32)
+    def as_list(self) -> List[int]:
+        """Return state as plain Python list — always JSON-serialisable."""
+        return [int(self.queues[d]) for d in DIRECTIONS]
 
 
 class TrafficEnv:
     """
-    4-way intersection environment.
+    4-way intersection OpenEnv environment.
 
     Actions
     -------
     0 → prefer NS-green next cycle
     1 → prefer EW-green next cycle
 
-    The action is advisory: it takes effect when the current phase
-    naturally completes and the environment needs to pick the next
-    green axis.  During amber phases the action is queued.
-
     Observation
     -----------
-    numpy array shape (4,) — [qN, qS, qE, qW], each in [0, MAX_QUEUE]
+    list[int] length 4 — [qN, qS, qE, qW], each in [0, MAX_QUEUE]
     """
 
-    def __init__(self, arrival_prob: float = ARRIVAL_PROB, seed: int = None):
-        self.arrival_prob = arrival_prob
-        self.rng = random.Random(seed)
-        self.np_rng = np.random.default_rng(seed)
-        self.state = IntersectionState()
-        self._pending_action: int = 0   # queued action (0=NS, 1=EW)
+    def __init__(self, arrival_prob: float = ARRIVAL_PROB, seed: int = 42):
+        self.arrival_prob    = arrival_prob
+        self.seed            = seed
+        self.rng             = random.Random(seed)
+        self._pending_action = 0
+        self.state           = IntersectionState()
+        # Track episode-level stats for graders
+        self._ep_cleared     = 0
+        self._ep_rewards: List[float] = []
 
-    # ── Public API ─────────────────────────────────────────────────────────
+    # ── OpenEnv Public API ─────────────────────────────────────────────────
 
-    def reset(self) -> np.ndarray:
-        """Reset environment to a fresh episode. Returns initial observation."""
+    def reset(self) -> Dict:
+        """
+        Reset and return initial observation dict.
+        Never raises — safe for /reset endpoint.
+        """
+        self.rng             = random.Random(self.seed)   # reproducible
+        self._pending_action = 0
+        self._ep_cleared     = 0
+        self._ep_rewards     = []
         self.state = IntersectionState(
             queues={d: self.rng.randint(0, 4) for d in DIRECTIONS}
         )
-        self._pending_action = 0
-        return self.state.as_vector()
+        obs = self.state.as_list()
+        return {
+            "observation":    obs,
+            "observation_dim": 4,
+            "action_space":   {"type": "discrete", "n": 2,
+                               "labels": ["ns-green", "ew-green"]},
+            "phase":          self.state.phase,
+            "lights":         dict(PHASE_LIGHTS[self.state.phase]),
+            "queues":         dict(self.state.queues),
+            "step":           0,
+            "done":           False,
+        }
 
-    def step(self, action: int) -> Tuple[np.ndarray, float, bool, dict]:
+    def step(self, action: int) -> Tuple[List[int], float, bool, Dict]:
         """
-        Advance one simulation step.
+        Advance one step.
 
         Parameters
         ----------
-        action : int
-            0 = prefer NS-green, 1 = prefer EW-green (advisory, see above)
+        action : int  0=prefer-NS, 1=prefer-EW
 
-        Returns
-        -------
-        obs   : np.ndarray  shape (4,)
-        reward: float
-        done  : bool
-        info  : dict  — diagnostic data for logging
+        Returns (obs, reward, done, info) — all JSON-serialisable.
+
+        Raises
+        ------
+        ValueError  — if action is not 0 or 1
+        RuntimeError — if episode is already done (call reset first)
         """
-        s = self.state
-        assert not s.done, "Call reset() before stepping a finished episode."
+        if action not in (0, 1):
+            raise ValueError(f"Invalid action {action!r}. Must be 0 or 1.")
+        if self.state.done:
+            raise RuntimeError("Episode finished. Call /reset before /step.")
 
+        s = self.state
         self._pending_action = action
-        s.step += 1
+        s.step        += 1
         s.phase_timer += 1
 
         # 1. Random arrivals
@@ -118,95 +131,108 @@ class TrafficEnv:
             if self.rng.random() < self.arrival_prob:
                 s.queues[d] = min(s.queues[d] + 1, MAX_QUEUE)
 
-        # 2. Accumulate wait times for red directions
+        # 2. Accumulate wait times for non-green directions
         lights = PHASE_LIGHTS[s.phase]
         for d in DIRECTIONS:
             if lights[d] != "green":
                 s.wait_times[d] += 1
 
-        # 3. Clear cars on active green
+        # 3. Clear cars on active green axis
         cars_cleared = 0
         if s.phase == "ns-green":
             for d in ["N", "S"]:
-                cleared = min(s.queues[d], CARS_PER_STEP)
-                s.queues[d] -= cleared
-                cars_cleared += cleared
+                n = min(s.queues[d], CARS_PER_STEP)
+                s.queues[d] -= n
+                cars_cleared += n
                 s.wait_times[d] = max(0, s.wait_times[d] - 3)
         elif s.phase == "ew-green":
             for d in ["E", "W"]:
-                cleared = min(s.queues[d], CARS_PER_STEP)
-                s.queues[d] -= cleared
-                cars_cleared += cleared
+                n = min(s.queues[d], CARS_PER_STEP)
+                s.queues[d] -= n
+                cars_cleared += n
                 s.wait_times[d] = max(0, s.wait_times[d] - 3)
 
-        # 4. Phase transition (safety-guaranteed, no all-red / all-amber)
+        self._ep_cleared += cars_cleared
+
+        # 4. Phase transition — SAFETY GUARANTEED (no all-red / all-amber)
         if s.phase_timer >= PHASE_DURATION[s.phase]:
             s.phase_timer = 0
             s.phase = self._next_phase(s.phase)
 
-        # 5. Compute reward
-        from reward import compute_reward
-        reward, reward_info = compute_reward(s, cars_cleared)
+        # 5. Dense reward
+        reward = self._compute_reward(s, cars_cleared)
+        self._ep_rewards.append(reward)
 
-        # 6. Terminal condition
+        # 6. Terminal
         s.done = s.step >= EPISODE_LENGTH
 
+        obs = s.as_list()
         info = {
-            "phase":        s.phase,
-            "queues":       dict(s.queues),
-            "wait_times":   dict(s.wait_times),
-            "cars_cleared": cars_cleared,
-            "lights":       PHASE_LIGHTS[s.phase],
-            **reward_info,
+            "phase":          s.phase,
+            "lights":         dict(PHASE_LIGHTS[s.phase]),
+            "queues":         {k: int(v) for k, v in s.queues.items()},
+            "wait_times":     {k: int(v) for k, v in s.wait_times.items()},
+            "cars_cleared":   int(cars_cleared),
+            "ep_cleared":     int(self._ep_cleared),
+            "step":           int(s.step),
+            "max_wait":       int(max(s.wait_times.values())),
+            "total_queue":    int(sum(s.queues.values())),
         }
-        return s.as_vector(), reward, s.done, info
+        return obs, float(reward), bool(s.done), info
 
-    def lights(self) -> Dict[str, str]:
-        """Return current light states for all directions."""
-        return PHASE_LIGHTS[self.state.phase]
+    def get_state(self) -> Dict:
+        """Full state snapshot for GET /state."""
+        s = self.state
+        return {
+            "observation":  s.as_list(),
+            "phase":        s.phase,
+            "lights":       dict(PHASE_LIGHTS[s.phase]),
+            "queues":       {k: int(v) for k, v in s.queues.items()},
+            "wait_times":   {k: int(v) for k, v in s.wait_times.items()},
+            "step":         int(s.step),
+            "done":         bool(s.done),
+            "ep_cleared":   int(self._ep_cleared),
+            "avg_reward":   float(round(sum(self._ep_rewards) /
+                            max(len(self._ep_rewards), 1), 4)),
+        }
 
-    # ── Internals ──────────────────────────────────────────────────────────
+    # ── Dense Reward ───────────────────────────────────────────────────────
+
+    @staticmethod
+    def _compute_reward(s: IntersectionState, cars_cleared: int) -> float:
+        """
+        Dense reward combining:
+          +0.40 per car cleared (throughput)
+          -0.10 per waiting car (queue penalty)
+          -2.00 if any direction waits > 90 steps (starvation)
+          -0.05 step cost
+        """
+        total_queue = sum(s.queues.values())
+        max_wait    = max(s.wait_times.values())
+
+        r  =  0.40 * cars_cleared          # throughput bonus
+        r += -0.10 * total_queue           # queue penalty
+        r += -2.00 if max_wait > 90 else 0 # starvation penalty
+        r += -0.05                         # step cost
+        return round(r, 4)
+
+    # ── Phase Logic ────────────────────────────────────────────────────────
 
     def _next_phase(self, current: str) -> str:
-        """
-        Determine the next phase.
+        if   current == "ns-green": return "ns-amber"
+        elif current == "ns-amber": return "ew-green" if self._pending_action == 1 else "ns-green"
+        elif current == "ew-green": return "ew-amber"
+        elif current == "ew-amber": return "ns-green" if self._pending_action == 0 else "ew-green"
+        return "ns-green"
 
-        Cycle (SAFETY GUARANTEED):
-          ns-green → ns-amber → [ew or ns based on action] → ew-amber / ns-amber → …
-
-        All-red and all-amber are structurally impossible: amber only touches
-        the outgoing axis; the incoming axis always comes in as green.
-        """
-        if current == "ns-green":
-            return "ns-amber"
-        elif current == "ns-amber":
-            # choose next green based on queued action
-            return "ew-green" if self._pending_action == 1 else "ns-green"
-        elif current == "ew-green":
-            return "ew-amber"
-        elif current == "ew-amber":
-            return "ns-green" if self._pending_action == 0 else "ew-green"
-        return "ns-green"  # fallback
-
-    # ── Observation / action space helpers (gymnasium-style) ───────────────
+    # ── Metadata ───────────────────────────────────────────────────────────
 
     @property
-    def observation_space_shape(self) -> Tuple[int, ...]:
-        return (4,)
+    def observation_space(self) -> Dict:
+        return {"type": "box", "shape": [4], "low": 0, "high": MAX_QUEUE,
+                "labels": ["queue_N", "queue_S", "queue_E", "queue_W"]}
 
     @property
-    def action_space_n(self) -> int:
-        return 2   # 0=NS, 1=EW
-
-    def state_to_bucket(self) -> Tuple[int, ...]:
-        """
-        Discretise continuous queues into buckets for tabular Q-learning.
-        Buckets: 0-2 → 0, 3-5 → 1, 6-9 → 2, 10+ → 3
-        """
-        def bucket(q):
-            if q <= 2:  return 0
-            if q <= 5:  return 1
-            if q <= 9:  return 2
-            return 3
-        s = self.state
-        return tuple(bucket(s.queues[d]) for d in DIRECTIONS)
+    def action_space(self) -> Dict:
+        return {"type": "discrete", "n": 2,
+                "labels": ["prefer_NS_green", "prefer_EW_green"]}
