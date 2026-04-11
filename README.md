@@ -1,4 +1,5 @@
 🚦 TrafficRL — OpenEnv Smart Traffic Light Control
+
 📌 Overview
 TrafficRL is a reinforcement learning–based simulation environment designed to optimize traffic signal control at a 4-way intersection.
 This project is built for the OpenEnv Hackathon (Round 1) and follows the complete OpenEnv specification, enabling AI agents to interact via standardized APIs:
@@ -9,8 +10,10 @@ The environment simulates real-world traffic conditions and allows agents to lea
 ✅ Reduce vehicle wait times
 ✅ Maximize traffic throughput
 ✅ Prevent lane starvation
+
 🎯 Problem Statement
 Modern traffic systems suffer from inefficiencies due to static signal timings. This project models a real-world traffic control system, where an AI agent dynamically controls traffic lights to improve flow and reduce congestion.
+
 🧠 Environment Design
 🔹 State (Observation)
 {
@@ -29,6 +32,7 @@ North-South green signal
 ew_green
 East-West green signal
 🔹 Reward Function
+
 The reward is designed to provide dense feedback:
 ✅ Reward for clearing vehicles
 ❌ Penalty for long queues
