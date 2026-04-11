@@ -39,22 +39,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip \
  && pip install --no-cache-dir -r requirements.txt
 
-# ── Copy project files ────────────────────────────────────────────────────
-COPY environment.py  .
-COPY server.py       .
-COPY inference.py    .
-COPY openenv.yaml    .
-COPY reward.py       .
-COPY grader.py       .
-COPY agent.py        .
-COPY simulate.py     .
-COPY llm_scorer.py   .
-
-# Copy demo HTML if present (optional, served at /)
-COPY traffic-rl.html . 2>/dev/null || true
-
-# Copy pre-trained Q-table if present
-COPY q_table.json . 2>/dev/null || true
+# ── Copy project files (SAFE) ────────────────────────────────────────────────────
+COPY . .
 
 # Set ownership
 RUN chown -R appuser:appuser /app
