@@ -483,7 +483,10 @@ Easy → Medium → Hard creates a clear performance spectrum. A random agent fa
 
 | Name | Role |
 |------|------|
-| Mohammed Mateen Asundi | RL Engineer · Full-Stack Developer · Hackathon Submitter |
+| Mohammed Mateen Asundi | RL Engineer · Hackathon Submitter |
+| Zubair Hussain Kachi | Full-Stack Developer |
+| Mohammed Anwar Shaikh | Hackathon Submitter |
+
 
 **GitHub:** [MOHAMMEDMATEENASUNDI/smart-traffic-rl-environment](https://github.com/MOHAMMEDMATEENASUNDI/smart-traffic-rl-environment)
 **HuggingFace:** [Mateen-AI](https://huggingface.co/Mateen-AI)
