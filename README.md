@@ -371,7 +371,7 @@ cd smart-traffic-enviroment
 
 # 2. Replace the core files
 cp /path/to/traffic-rl/environment.py  .
-cp /path/to/traffic-rl/server.py       .
+cp /path/to/traffic-rl/main.py       .
 cp /path/to/traffic-rl/inference.py    .
 cp /path/to/traffic-rl/openenv.yaml    .
 cp /path/to/traffic-rl/requirements.txt .
@@ -411,7 +411,7 @@ In your HF Space → **Settings → Secrets**:
 smart-traffic-enviroment/
 │
 ├── 📄 environment.py      Core MDP: state, actions, step(), phase safety logic
-├── 📄 server.py           FastAPI server: all OpenEnv endpoints + Pydantic models
+├── 📄 main.py           FastAPI server: all OpenEnv endpoints + Pydantic models
 ├── 📄 inference.py        Baseline agent: [START]/[STEP]/[END] logging, LLM + greedy
 ├── 📄 openenv.yaml        OpenEnv spec: tasks, endpoints, reward schema
 │
