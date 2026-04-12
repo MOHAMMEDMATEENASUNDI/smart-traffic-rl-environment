@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "traffic-rl"
+version = "1.0.0"
+description = "Smart 4-way traffic light control via Reinforcement Learning — OpenEnv compliant"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    # ── REQUIRED by openenv validate ──────────────────────────────────────
+    "openenv-core>=0.2.0",          # validator checks for this exact version
+    # ── Web server ────────────────────────────────────────────────────────
+    "fastapi>=0.110.0",
+    "uvicorn[standard]>=0.29.0",
+    "pydantic>=2.0.0",
+    # ── Core ──────────────────────────────────────────────────────────────
+    "numpy>=1.24.0",
+    # ── LLM APIs (optional, falls back to greedy without them) ────────────
+    "openai>=1.14.0",
+    "anthropic>=0.20.0",
+    # ── HTTP client ───────────────────────────────────────────────────────
+    "requests>=2.31.0",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio"]
+
+# ── Server entry point: must reference a `main` function ──────────────────
+# Validator requires format  module:function  (not  module:app)
+[project.scripts]
+server = "server.app:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["*"]
