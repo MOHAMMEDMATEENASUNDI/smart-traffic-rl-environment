@@ -11,7 +11,7 @@ license: MIT
 
 # ── Server entry point (required for multi-mode deployment) ───────────────
 server:
-  module: server
+  module: main
   app: app
   host: "0.0.0.0"
   port: 7860
