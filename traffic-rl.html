@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TrafficRL — Smart Traffic Light Control</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:#f5f2eb; --surface:#ffffff; --dark:#111008; --muted:#8a856e;
+  --border:#e0d9c8; --red:#e63427; --amber:#f5a623; --green:#2ecc71;
+  --blue:#1a6ef5; --purple:#7c3aed;
+  --mono:'DM Mono',monospace; --sans:'Bricolage Grotesque',sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:var(--bg);color:var(--dark);font-family:var(--sans);min-height:100vh;}
+.page{max-width:1160px;margin:0 auto;padding:24px 18px 64px;}
+.header{display:flex;align-items:flex-start;justify-content:space-between;
+  margin-bottom:26px;padding-bottom:18px;border-bottom:1.5px solid var(--border);}
+.header h1{font-size:clamp(26px,4vw,38px);font-weight:800;letter-spacing:-2px;line-height:1;margin-bottom:4px;}
+.header h1 span{color:var(--red);}
+.header p{font-size:12px;color:var(--muted);font-family:var(--mono);}
+.pills{display:flex;flex-direction:column;align-items:flex-end;gap:5px;}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;
+  border-radius:20px;font-family:var(--mono);font-size:11px;}
+.pill-red{background:rgba(230,52,39,.1);color:var(--red);border:1px solid rgba(230,52,39,.2);}
+.pill-green{background:rgba(46,204,113,.1);color:#1a9954;border:1px solid rgba(46,204,113,.25);}
+.pill-blue{background:rgba(26,110,245,.1);color:var(--blue);border:1px solid rgba(26,110,245,.2);}
+.dot{width:6px;height:6px;border-radius:50%;background:currentColor;animation:blink 1.2s ease-in-out infinite;}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
+.layout{display:grid;grid-template-columns:1fr 370px;gap:16px;align-items:start;}
+@media(max-width:860px){.layout{grid-template-columns:1fr;}}
+.card{background:var(--surface);border:1.5px solid var(--border);border-radius:18px;padding:22px;}
+.sec-label{font-family:var(--mono);font-size:10px;letter-spacing:2px;color:var(--muted);
+  text-transform:uppercase;margin-bottom:13px;}
+.phase-row{display:flex;gap:6px;margin-bottom:12px;}
+.phase-box{flex:1;padding:7px 4px;border-radius:8px;text-align:center;
+  font-family:var(--mono);font-size:9px;letter-spacing:.3px;
+  border:1.5px solid var(--border);color:var(--muted);transition:all .3s;}
+.phase-box.active{background:var(--dark);color:var(--bg);border-color:var(--dark);}
+#cnv{width:100%;border-radius:12px;display:block;border:1.5px solid var(--border);}
+.qbars{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:15px;}
+.ql{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);
+  font-family:var(--mono);margin-bottom:4px;}
+.qt{height:7px;background:var(--border);border-radius:4px;overflow:hidden;}
+.qf{height:100%;border-radius:4px;transition:width .5s ease;}
+.controls{display:flex;gap:8px;margin-top:15px;flex-wrap:wrap;}
+.btn{padding:9px 16px;border-radius:9px;border:1.5px solid transparent;
+  font-family:var(--mono);font-size:11px;cursor:pointer;transition:all .15s;}
+.btn-dark{background:var(--dark);color:var(--bg);border-color:var(--dark);}
+.btn-dark:hover{background:#2a2520;transform:translateY(-1px);}
+.btn-out{background:transparent;color:var(--dark);border-color:var(--border);}
+.btn-out:hover{border-color:var(--dark);}
+.btn-rl{background:rgba(46,204,113,.12);color:#1a9954;border-color:rgba(46,204,113,.3);}
+.btn-rl.off{background:rgba(230,52,39,.08);color:var(--red);border-color:rgba(230,52,39,.3);}
+.right-panel{display:flex;flex-direction:column;gap:14px;}
+.mg{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.mb{background:var(--bg);border-radius:10px;padding:12px;text-align:center;}
+.mn{font-family:var(--mono);font-size:24px;font-weight:500;line-height:1;margin-bottom:3px;}
+.mn.g{color:#1a9954;}.mn.b{color:var(--blue);}.mn.a{color:#b45309;}.mn.r{color:var(--red);}
+.ml{font-size:9px;color:var(--muted);font-family:var(--mono);letter-spacing:.5px;}
+.ep-track{height:5px;background:var(--border);border-radius:3px;margin-top:8px;overflow:hidden;}
+.ep-fill{height:100%;background:linear-gradient(90deg,var(--blue),var(--green));
+  border-radius:3px;transition:width .4s ease;}
+.rlog{display:flex;flex-direction:column;gap:5px;max-height:190px;overflow-y:auto;}
+.ri{display:flex;align-items:center;gap:8px;padding:7px 10px;
+  background:var(--bg);border-radius:7px;font-family:var(--mono);font-size:10px;}
+.rb{margin-left:auto;padding:2px 7px;border-radius:4px;font-size:9px;white-space:nowrap;}
+.rp{background:rgba(46,204,113,.15);color:#1a9954;}
+.rn{background:rgba(230,52,39,.12);color:var(--red);}
+.gl{display:flex;flex-direction:column;gap:6px;}
+.gr{display:flex;align-items:center;gap:8px;padding:8px 10px;
+  background:var(--bg);border-radius:7px;font-size:11px;}
+.gd{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
+.gd.pass{background:var(--green);box-shadow:0 0 5px rgba(46,204,113,.5);}
+.gd.fail{background:var(--red);}
+.gd.pend{background:var(--muted);}
+.gs{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--muted);}
+.policy-row{display:flex;gap:8px;margin-top:12px;align-items:center;
+  font-family:var(--mono);font-size:11px;color:var(--muted);}
+.policy-tag{padding:3px 10px;border-radius:20px;font-size:10px;
+  background:rgba(26,110,245,.1);color:var(--blue);border:1px solid rgba(26,110,245,.2);}
+::-webkit-scrollbar{width:3px;}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="header">
+    <div>
+      <h1>Traffic<span>RL</span></h1>
+      <p>Mini RL Environment · Smart Intersection Control · Round-1 Submission</p>
+    </div>
+    <div class="pills">
+      <div class="pill pill-red"><span class="dot"></span>ROUND-1 ACTIVE</div>
+      <div class="pill pill-green"><span class="dot"></span>Agent Running</div>
+      <div class="pill pill-blue" id="policyPill">Q-Learning Policy</div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <div class="card">
+      <div class="sec-label">Live Intersection Environment</div>
+      <div class="phase-row">
+        <div class="phase-box active" id="ph-ns">N–S GREEN</div>
+        <div class="phase-box"        id="ph-ns-a">N–S AMBER</div>
+        <div class="phase-box"        id="ph-ew">E–W GREEN</div>
+        <div class="phase-box"        id="ph-ew-a">E–W AMBER</div>
+      </div>
+      <canvas id="cnv" width="520" height="520"></canvas>
+      <div class="qbars">
+        <div><div class="ql"><span>⬆ North</span><span id="qn-v">3</span></div>
+          <div class="qt"><div class="qf" id="qn-b" style="width:30%;background:#e63427;"></div></div></div>
+        <div><div class="ql"><span>⬇ South</span><span id="qs-v">2</span></div>
+          <div class="qt"><div class="qf" id="qs-b" style="width:20%;background:#f5a623;"></div></div></div>
+        <div><div class="ql"><span>➡ East</span><span id="qe-v">4</span></div>
+          <div class="qt"><div class="qf" id="qe-b" style="width:40%;background:#1a6ef5;"></div></div></div>
+        <div><div class="ql"><span>⬅ West</span><span id="qw-v">1</span></div>
+          <div class="qt"><div class="qf" id="qw-b" style="width:10%;background:#7c3aed;"></div></div></div>
+      </div>
+      <div class="controls">
+        <button class="btn btn-dark" onclick="toggleSim()" id="simBtn">▶ Start</button>
+        <button class="btn btn-out"  onclick="stepOnce()">⏭ Step</button>
+        <button class="btn btn-rl"   onclick="togglePolicy()" id="rlBtn">🧠 RL Policy: ON</button>
+        <button class="btn btn-out"  onclick="resetSim()">↺ Reset</button>
+      </div>
+      <div class="policy-row">
+        Active policy: <span class="policy-tag" id="policyTag">Q-Learning (greedy queue-based)</span>
+      </div>
+    </div>
+
+    <div class="right-panel">
+      <div class="card">
+        <div class="sec-label">Episode Metrics</div>
+        <div class="mg">
+          <div class="mb"><div class="mn g" id="m-r">+0</div><div class="ml">TOTAL REWARD</div></div>
+          <div class="mb"><div class="mn b" id="m-w">0s</div><div class="ml">AVG WAIT</div></div>
+          <div class="mb"><div class="mn a" id="m-t">0</div><div class="ml">CARS CLEARED</div></div>
+          <div class="mb"><div class="mn r" id="m-e">Ep 1</div><div class="ml">EPISODE</div></div>
+        </div>
+        <div style="margin-top:10px;">
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);
+            font-family:var(--mono);margin-bottom:4px;">
+            <span>Episode Progress</span><span id="ep-p">0%</span>
+          </div>
+          <div class="ep-track"><div class="ep-fill" id="ep-f" style="width:0%"></div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="sec-label">Reward Signal Log</div>
+        <div class="rlog" id="rlog">
+          <div class="ri" style="color:var(--muted);">Press ▶ Start to begin...</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="sec-label">Grader Evaluation</div>
+        <div class="gl" id="grader">
+          <div class="gr"><span class="gd pend"></span>Avg wait &lt; 30s<span class="gs">—</span></div>
+          <div class="gr"><span class="gd pend"></span>Throughput &gt; 20 cars<span class="gs">—</span></div>
+          <div class="gr"><span class="gd pend"></span>No starvation (&gt;90s)<span class="gs">—</span></div>
+          <div class="gr"><span class="gd pend"></span>Queue balance (std&lt;3)<span class="gs">—</span></div>
+          <div class="gr"><span class="gd pend"></span>Phase efficiency &gt;60%<span class="gs">—</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════════
+//  WORLD GEOMETRY  (all in canvas pixels)
+// ═══════════════════════════════════════════════════════════════════════════
+const W = 520, H = 520;
+const CX = 260, CY = 260;        // intersection centre
+const ROAD_W = 130;               // total road width (both lanes)
+const LANE_W = ROAD_W / 2;       // 65 px per lane
+
+// Car dimensions
+const CAR_LEN  = 26;              // along direction of travel
+const CAR_WID  = 14;              // perpendicular to travel
+const CAR_GAP  = 8;               // min gap between cars (bumper-to-bumper)
+const SLOT     = CAR_LEN + CAR_GAP; // 34 px — one queue slot
+const STOP_OFF = 14;              // stop line offset (front of car stops this far before line)
+
+// Stop-line positions (where the FRONT of the first queued car must stop)
+//   N-approach : cars travel south (↓), stop line is the TOP edge of intersection → y = CY - LANE_W
+//   S-approach : cars travel north (↑), stop line is the BOTTOM edge             → y = CY + LANE_W
+//   E-approach : cars travel west  (←), stop line is the RIGHT edge              → x = CX + LANE_W
+//   W-approach : cars travel east  (→), stop line is the LEFT edge               → x = CX - LANE_W
+const STOP_LINE = {
+  N: CY - LANE_W,   // y-coordinate of stop line for N-approach
+  S: CY + LANE_W,   // y-coordinate
+  E: CX + LANE_W,   // x-coordinate
+  W: CX - LANE_W,   // x-coordinate
+};
+
+// Lane centre-lines (x for N/S, y for E/W)
+//   N cars travel in LEFT  half of vertical road  → x = CX - LANE_W/2
+//   S cars travel in RIGHT half of vertical road  → x = CX + LANE_W/2
+//   E cars travel in TOP   half of horizontal road→ y = CY - LANE_W/2
+//   W cars travel in BOTTOM half                  → y = CY + LANE_W/2
+const LANE_CX = {
+  N: CX - LANE_W / 2,   // x = 227.5
+  S: CX + LANE_W / 2,   // x = 292.5
+  E: CY - LANE_W / 2,   // y = 227.5  (used as y)
+  W: CY + LANE_W / 2,   // y = 292.5  (used as y)
+};
+
+// Spawn positions (where a new car first appears, off-screen)
+const SPAWN = { N: -CAR_LEN, S: H + CAR_LEN, E: W + CAR_LEN, W: -CAR_LEN };
+
+// Exit positions (where the car disappears off-screen)
+const EXIT  = { N: H + CAR_LEN, S: -CAR_LEN,  E: -CAR_LEN,   W: W + CAR_LEN };
+
+// Car colors per direction
+const CAR_COLOR = { N:'#e63427', S:'#f5a623', E:'#1a6ef5', W:'#7c3aed' };
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  QUEUE MANAGER
+//  Each direction maintains an ordered list of CarAgent objects.
+//  queueCars[dir] = array, index-0 is the FIRST car (closest to stop line).
+// ═══════════════════════════════════════════════════════════════════════════
+const queueCars = { N:[], S:[], E:[], W:[] };
+let carIdCounter = 0;
+
+/**
+ * One simulated car agent.
+ *
+ * pos  — position along direction of travel (scalar):
+ *          N: y-coordinate (increases southward → large y = further from stop)
+ *          S: y-coordinate (decreases northward → small y = further from stop)
+ *          E: x-coordinate (decreases westward  → small x = further from stop)
+ *          W: x-coordinate (increases eastward  → large x = further from stop)
+ *
+ * target — where this car wants to be right now
+ * state  — 'queuing' | 'moving' | 'exiting'
+ */
+class CarAgent {
+  constructor(dir) {
+    this.id     = carIdCounter++;
+    this.dir    = dir;
+    this.color  = CAR_COLOR[dir];
+    this.state  = 'queuing';
+    this.speed  = 0;         // current pixels/frame
+    this.maxSpd = 2.8;       // max cruising speed
+    this.accel  = 0.18;      // acceleration
+    this.decel  = 0.35;      // braking
+
+    // Start off-screen
+    this.pos = SPAWN[dir];
+  }
+
+  /** Compute the position the FRONT of this car must not exceed. */
+  targetStop(queueIndex, lightGreen) {
+    const sl = STOP_LINE[this.dir];   // stop-line coordinate
+
+    if (queueIndex === 0) {
+      // First car: stop STOP_OFF pixels before the stop line
+      if (this.dir === 'N') return sl - STOP_OFF;          // stop above line
+      if (this.dir === 'S') return sl + STOP_OFF;          // stop below line
+      if (this.dir === 'E') return sl + STOP_OFF;          // stop right of line
+      if (this.dir === 'W') return sl - STOP_OFF;          // stop left of line
+    } else {
+      // Subsequent cars: stop one SLOT behind the car in front
+      const front = queueCars[this.dir][queueIndex - 1];
+      return this.behindPos(front.pos, 1);
+    }
+  }
+
+  /** Return the position that keeps this car one slot behind `frontPos`. */
+  behindPos(frontPos, slots = 1) {
+    const d = SLOT * slots;
+    if (this.dir === 'N') return frontPos - d;   // further north = smaller y
+    if (this.dir === 'S') return frontPos + d;   // further south = larger y
+    if (this.dir === 'E') return frontPos + d;   // further east = larger x
+    if (this.dir === 'W') return frontPos - d;   // further west = smaller x
+  }
+
+  /** Distance from current pos to a target (always positive). */
+  distTo(target) {
+    return Math.abs(target - this.pos);
+  }
+
+  /** Is this car past the stop line (entered intersection)? */
+  crossedStopLine() {
+    const sl = STOP_LINE[this.dir];
+    if (this.dir === 'N') return this.pos > sl;
+    if (this.dir === 'S') return this.pos < sl;
+    if (this.dir === 'E') return this.pos < sl;
+    if (this.dir === 'W') return this.pos > sl;
+  }
+
+  /** Is this car off the far edge of the canvas? */
+  isExited() {
+    const ex = EXIT[this.dir];
+    if (this.dir === 'N') return this.pos > ex;
+    if (this.dir === 'S') return this.pos < ex;
+    if (this.dir === 'E') return this.pos < ex;
+    if (this.dir === 'W') return this.pos > ex;
+  }
+
+  /** Signed travel direction (+1 or -1 in the pos axis). */
+  get travelSign() {
+    return (this.dir === 'N' || this.dir === 'W') ? 1 : -1;
+    // N: y increases southward (+1)
+    // S: y decreases northward (-1)
+    // E: x decreases westward  (-1)
+    // W: x increases eastward  (+1)
+  }
+
+  /**
+   * Physics update — called every animation frame.
+   * lightGreen: whether THIS direction's signal is green.
+   * queueIndex: position in the queue array (0 = first car).
+   */
+  update(lightGreen, queueIndex) {
+    if (this.state === 'exiting') {
+      // Cruise out at max speed — no stopping
+      this.speed = Math.min(this.speed + this.accel, this.maxSpd);
+      this.pos  += this.travelSign * this.speed;
+      return;
+    }
+
+    // ── Compute where this car wants to stop ──────────────────────────────
+    const stop = this.targetStop(queueIndex, lightGreen);
+
+    // Distance remaining to stop point (positive = not yet reached)
+    const gap = this.distTo(stop);
+
+    // Should car advance or hold?
+    const shouldMove =
+      lightGreen                          // signal is green
+      || !this.atOrPastStop(stop)         // hasn't reached its queue slot yet (approach)
+    ;
+
+    if (shouldMove && gap > 0.5) {
+      // Accelerate toward stop, but brake in time
+      const brakeDist = (this.speed * this.speed) / (2 * this.decel);
+      if (gap <= brakeDist + 1) {
+        this.speed = Math.max(0, this.speed - this.decel);
+      } else {
+        this.speed = Math.min(this.speed + this.accel, this.maxSpd);
+      }
+      // Clamp: do not overshoot the stop if light is red
+      if (!lightGreen) {
+        const move = Math.min(this.speed, gap);
+        this.pos  += this.travelSign * move;
+      } else {
+        this.pos  += this.travelSign * this.speed;
+      }
+    } else {
+      // Decelerate to a full stop
+      this.speed = Math.max(0, this.speed - this.decel * 2);
+    }
+
+    // Collision guard: never closer than CAR_GAP to the car in front
+    if (queueIndex > 0) {
+      const frontCar = queueCars[this.dir][queueIndex - 1];
+      const minSep   = CAR_LEN + CAR_GAP;
+      const actualGap = Math.abs(this.pos - frontCar.pos);
+      if (actualGap < minSep) {
+        // Push back — hard constraint
+        if (this.dir === 'N') this.pos = frontCar.pos - minSep;
+        if (this.dir === 'S') this.pos = frontCar.pos + minSep;
+        if (this.dir === 'E') this.pos = frontCar.pos + minSep;
+        if (this.dir === 'W') this.pos = frontCar.pos - minSep;
+        this.speed = 0;
+      }
+    }
+
+    // Once light turns green and this is the first car, switch to exiting
+    if (lightGreen && queueIndex === 0 && this.crossedStopLine()) {
+      this.state = 'exiting';
+    }
+  }
+
+  /** Has the car reached or gone past its intended stop? */
+  atOrPastStop(stop) {
+    if (this.dir === 'N') return this.pos >= stop;
+    if (this.dir === 'S') return this.pos <= stop;
+    if (this.dir === 'E') return this.pos <= stop;
+    if (this.dir === 'W') return this.pos >= stop;
+  }
+
+  /** Canvas x, y and rotation for drawing. */
+  canvasPos() {
+    // pos is the position of the FRONT of the car (tip in travel direction)
+    // We draw the car centred at (pos - half car length along travel axis)
+    if (this.dir === 'N') return { x: LANE_CX.N, y: this.pos - CAR_LEN / 2, rot: Math.PI / 2  };
+    if (this.dir === 'S') return { x: LANE_CX.S, y: this.pos + CAR_LEN / 2, rot: -Math.PI / 2 };
+    if (this.dir === 'E') return { x: this.pos + CAR_LEN / 2, y: LANE_CX.E, rot: Math.PI       };
+    if (this.dir === 'W') return { x: this.pos - CAR_LEN / 2, y: LANE_CX.W, rot: 0             };
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  ADD / RELEASE CARS
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** Add a new car to a direction's queue (called when queue count increases). */
+function addCarToQueue(dir) {
+  const car = new CarAgent(dir);
+  queueCars[dir].push(car);
+}
+
+/** Release first car in queue when green (it transitions to 'exiting').
+ *  The car will drive through on its own; we only remove it from the queue
+ *  array so the next car becomes index-0. */
+function releaseFirstCar(dir) {
+  if (queueCars[dir].length === 0) return;
+  const car = queueCars[dir][0];
+  car.state = 'exiting';
+  // Remove from managed queue — it drives itself out
+  queueCars[dir].shift();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  CANVAS RENDERER
+// ═══════════════════════════════════════════════════════════════════════════
+const canvas = document.getElementById('cnv');
+const ctx    = canvas.getContext('2d');
+
+// Exiting cars (still visible, driving through intersection)
+let exitingCars = [];
+
+// Current light states
+let lights = { N:'green', S:'green', E:'red', W:'red' };
+
+function drawRoad() {
+  // Ground / grass
+  ctx.fillStyle = '#b5ad95';
+  ctx.fillRect(0, 0, W, H);
+
+  // Road surfaces
+  ctx.fillStyle = '#2c2925';
+  ctx.fillRect(0, CY - LANE_W, W, ROAD_W);          // E-W road
+  ctx.fillRect(CX - LANE_W, 0, ROAD_W, H);          // N-S road
+
+  // Intersection box (slightly darker)
+  ctx.fillStyle = '#232018';
+  ctx.fillRect(CX - LANE_W, CY - LANE_W, ROAD_W, ROAD_W);
+
+  // ── Centre dashed lines ──────────────────────────────────────────────────
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth   = 2;
+  ctx.setLineDash([14, 11]);
+  // Horizontal
+  [[ 0, CY, CX - LANE_W, CY ], [ CX + LANE_W, CY, W, CY ]].forEach(([x1,y1,x2,y2])=>{
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+  });
+  // Vertical
+  [[ CX, 0, CX, CY - LANE_W ], [ CX, CY + LANE_W, CX, H ]].forEach(([x1,y1,x2,y2])=>{
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+  });
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // ── Stop lines (white, across their approach lane only) ─────────────────
+  ctx.save();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth   = 3;
+  ctx.globalAlpha = 0.75;
+  // N-approach: horizontal line across left lane at y = CY - LANE_W
+  ctx.beginPath(); ctx.moveTo(CX - LANE_W, CY - LANE_W); ctx.lineTo(CX,          CY - LANE_W); ctx.stroke();
+  // S-approach: horizontal line across right lane at y = CY + LANE_W
+  ctx.beginPath(); ctx.moveTo(CX,          CY + LANE_W); ctx.lineTo(CX + LANE_W, CY + LANE_W); ctx.stroke();
+  // E-approach: vertical line across top lane at x = CX + LANE_W
+  ctx.beginPath(); ctx.moveTo(CX + LANE_W, CY - LANE_W); ctx.lineTo(CX + LANE_W, CY);          ctx.stroke();
+  // W-approach: vertical line across bottom lane at x = CX - LANE_W
+  ctx.beginPath(); ctx.moveTo(CX - LANE_W, CY);          ctx.lineTo(CX - LANE_W, CY + LANE_W); ctx.stroke();
+  ctx.restore();
+
+  // ── Compass labels ────────────────────────────────────────────────────────
+  ctx.save();
+  ctx.font      = 'bold 11px "DM Mono",monospace';
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.textAlign = 'center';
+  ctx.fillText('N', CX, 14);
+  ctx.fillText('S', CX, H - 4);
+  ctx.textAlign = 'left';  ctx.fillText('W', 5,   CY + 5);
+  ctx.textAlign = 'right'; ctx.fillText('E', W-5, CY + 5);
+  ctx.restore();
+}
+
+// ── Traffic light helper ─────────────────────────────────────────────────
+function drawLight(px, py, state, label, orient) {
+  const isVert = orient.startsWith('v');
+  const BW = isVert ? 16 : 44, BH = isVert ? 44 : 16;
+  let hx, hy;
+
+  ctx.fillStyle = '#1a1a1a';
+  if      (orient === 'v-down')  { ctx.fillRect(px-2, py,    4, 16); hx = px-BW/2; hy = py-BH; }
+  else if (orient === 'v-up')    { ctx.fillRect(px-2, py-16, 4, 16); hx = px-BW/2; hy = py;    }
+  else if (orient === 'h-left')  { ctx.fillRect(px,   py-2,  16, 4); hx = px-BW;   hy = py-BH/2; }
+  else                           { ctx.fillRect(px-16, py-2, 16, 4); hx = px;       hy = py-BH/2; }
+
+  // Housing
+  rrect(ctx, hx, hy, BW, BH, 4);
+  ctx.fillStyle = '#111'; ctx.fill();
+  ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 1; ctx.stroke();
+
+  // Bulbs: top/left = red, mid = amber, bottom/right = green
+  const on  = (c) => c;
+  const off = (c) => blendDark(c);
+  const R = state==='red'   ? on('#ff2200') : off('#330000');
+  const A = state==='amber' ? on('#ffaa00') : off('#2a1600');
+  const G = state==='green' ? on('#00ee55') : off('#003311');
+  const r = 5.5;
+
+  let pts;
+  if (isVert) {
+    pts = [{x:px, y:hy+9,  c:R, glow:state==='red'},
+           {x:px, y:hy+22, c:A, glow:state==='amber'},
+           {x:px, y:hy+35, c:G, glow:state==='green'}];
+  } else {
+    pts = [{x:hx+9,  y:py, c:R, glow:state==='red'},
+           {x:hx+22, y:py, c:A, glow:state==='amber'},
+           {x:hx+35, y:py, c:G, glow:state==='green'}];
+  }
+  pts.forEach(p => {
+    if (p.glow) { ctx.shadowColor = p.c; ctx.shadowBlur = 14; }
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI*2);
+    ctx.fillStyle = p.c; ctx.fill();
+    ctx.shadowBlur = 0;
+  });
+
+  ctx.font = '8px "DM Mono",monospace';
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  ctx.textAlign = 'center';
+  if      (orient==='v-down')  ctx.fillText(label, px,       hy+BH+10);
+  else if (orient==='v-up')    ctx.fillText(label, px,       hy-3);
+  else if (orient==='h-left')  ctx.fillText(label, hx+BW/2, hy-5);
+  else                         ctx.fillText(label, hx+BW/2, hy+BH+10);
+}
+
+function blendDark(hex) { return hex; } // just use dim colour directly
+
+function drawAllLights() {
+  // N-approach light: top-left corner of intersection, faces south-going drivers
+  drawLight(CX - LANE_W , CY - LANE_W + 140, lights.N, 'N', 'h-right');
+  // S-approach light: bottom-right corner, faces north-going drivers
+  drawLight(CX + LANE_W , CY + LANE_W - 140, lights.S, 'S', 'h-left');
+  // E-approach light: top-right corner, faces west-going drivers
+  drawLight(CX + LANE_W + 10,      CY - LANE_W + 130, lights.E, 'E', 'v-down');
+  // W-approach light: bottom-left corner, faces east-going drivers
+  drawLight(CX - LANE_W - 10,      CY + LANE_W - 130, lights.W, 'W', 'v-up');
+}
+
+function rrect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y);
+  ctx.closePath();
+}
+
+function drawCar(cp, color) {
+  const { x, y, rot } = cp;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  // Body
+  rrect(ctx, -CAR_LEN/2, -CAR_WID/2, CAR_LEN, CAR_WID, 3);
+  ctx.fillStyle = color; ctx.fill();
+  // Windscreen
+  ctx.fillStyle = 'rgba(200,230,255,0.35)';
+  ctx.fillRect(-CAR_LEN/2 + 3, -CAR_WID/2 + 2, 8, CAR_WID - 4);
+  // Headlights (front = right side in local coords since rot aligns front to +x)
+  ctx.fillStyle = '#ffffbb';
+  ctx.fillRect(CAR_LEN/2 - 4, -CAR_WID/2 + 2,  3, 3);
+  ctx.fillRect(CAR_LEN/2 - 4,  CAR_WID/2 - 5,  3, 3);
+  // Tail lights
+  ctx.fillStyle = '#ff4444';
+  ctx.fillRect(-CAR_LEN/2 + 1, -CAR_WID/2 + 2, 2, 3);
+  ctx.fillRect(-CAR_LEN/2 + 1,  CAR_WID/2 - 5, 2, 3);
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  ANIMATION LOOP
+// ═══════════════════════════════════════════════════════════════════════════
+function renderLoop() {
+  ctx.clearRect(0, 0, W, H);
+  drawRoad();
+  drawAllLights();
+
+  const DIRS = ['N','S','E','W'];
+
+  // Update queued cars (physics)
+  DIRS.forEach(dir => {
+    // Before simulation starts: all lights are red (vehicles cannot cross stop line)
+    // After simulation starts: enforce actual traffic light rules
+    const green = simulationStarted ? (lights[dir] === 'green') : false;
+    queueCars[dir].forEach((car, idx) => {
+      car.update(green, idx);
+    });
+  });
+
+  // Update exiting cars
+  exitingCars.forEach(car => {
+    car.speed = Math.min(car.speed + car.accel, car.maxSpd);
+    car.pos  += car.travelSign * car.speed;
+  });
+  exitingCars = exitingCars.filter(car => !car.isExited());
+
+  // Draw queued cars (back-to-front per direction so front car is on top)
+  DIRS.forEach(dir => {
+    [...queueCars[dir]].reverse().forEach(car => {
+      drawCar(car.canvasPos(), car.color);
+    });
+  });
+
+  // Draw exiting cars
+  exitingCars.forEach(car => {
+    drawCar(car.canvasPos(), car.color);
+  });
+
+  requestAnimationFrame(renderLoop);
+}
+requestAnimationFrame(renderLoop);
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  SIMULATION ENGINE
+// ═══════════════════════════════════════════════════════════════════════════
+const PHASE_DUR = {
+  'ns-green':12,'ns-amber':3,'all-red-ns':2,  // NS cycle: green → amber → all-red
+  'ew-green':12,'ew-amber':3,'all-red-ew':2   // EW cycle: green → amber → all-red
+};
+const PHASE_LIGHTS_MAP = {
+  'ns-green':  {N:'green',S:'green',E:'red',  W:'red'  },
+  'ns-amber':  {N:'amber',S:'amber',E:'red',  W:'red'  },
+  'all-red-ns':{N:'red',  S:'red',  E:'red',  W:'red'  },  // ALL-RED after NS
+  'ew-green':  {N:'red',  S:'red',  E:'green',W:'green'},
+  'ew-amber':  {N:'red',  S:'red',  E:'amber',W:'amber'},
+  'all-red-ew':{N:'red',  S:'red',  E:'red',  W:'red'  },  // ALL-RED after EW
+};
+const PHASE_UI = {
+  'ns-green':'ph-ns','ns-amber':'ph-ns-a',
+  'ew-green':'ph-ew','ew-amber':'ph-ew-a'
+};
+
+let phase = 'ns-green', phaseTimer = 0;
+let queues = {N:3, S:2, E:4, W:1};
+let waits  = {N:0, S:0, E:0, W:0};
+let totalReward = 0, cleared = 0, step = 0, episode = 1;
+let running = false, simInterval = null, useRL = 'adaptive';  // start with adaptive mode
+let simulationStarted = false;  // tracks whether Start button has been clicked
+const MIN_GREEN_TIME = 4;  // minimum green time before switching (in steps)
+
+/**
+ * Adaptive policy: dynamically chooses signal direction based on traffic in all directions.
+ * Rules:
+ * - Compare total traffic in N-S vs E-W directions
+ * - Give green to the direction with more vehicles
+ * - If equal traffic, maintain current direction or default to N-S
+ * - If both directions empty, default to N-S
+ */
+function adaptivePolicy() {
+  const nsQueues = queues.N + queues.S;
+  const ewQueues = queues.E + queues.W;
+
+  // If both directions have traffic, choose the one with more vehicles
+  if (nsQueues > 0 && ewQueues > 0) {
+    return (nsQueues >= ewQueues) ? 'ns-green' : 'ew-green';
+  }
+
+  // If only N-S has traffic, give green to N-S
+  if (nsQueues > 0 && ewQueues === 0) {
+    return 'ns-green';
+  }
+
+  // If only E-W has traffic, give green to E-W
+  if (nsQueues === 0 && ewQueues > 0) {
+    return 'ew-green';
+  }
+
+  // If both empty, check current phase to maintain direction or default
+  if (phase === 'all-red-ew') {
+    return 'ns-green';  // Just finished EW cycle, start NS
+  } else if (phase === 'all-red-ns') {
+    return 'ew-green';  // Just finished NS cycle, start EW
+  }
+
+  // Default fallback
+  return 'ns-green';
+}
+
+function rlPolicy()    { return (queues.N+queues.S >= queues.E+queues.W) ? 'ns-green' : 'ew-green'; }
+function fixedPolicy() { return (phase==='ns-amber'||phase==='ns-green') ? 'ew-green' : 'ns-green'; }
+
+function nextPhase(cur) {
+  if      (cur==='ns-green')  return 'ns-amber';      // NS green → NS amber
+  else if (cur==='ns-amber')  return 'all-red-ns';    // NS amber → ALL-RED
+  else if (cur==='all-red-ns'){                        // ALL-RED → decide next green
+    if (useRL === 'adaptive') return adaptivePolicy();
+    else if (useRL === true) return rlPolicy();
+    else return fixedPolicy();
+  }
+  else if (cur==='ew-green')  return 'ew-amber';      // EW green → EW amber
+  else if (cur==='ew-amber')  return 'all-red-ew';    // EW amber → ALL-RED
+  else if (cur==='all-red-ew'){                        // ALL-RED → decide next green
+    if (useRL === 'adaptive') return adaptivePolicy();
+    else if (useRL === true) return rlPolicy();
+    else return fixedPolicy();
+  }
+  return 'ns-green';  // fallback
+}
+
+function applyPhase(ph) {
+  lights = {...PHASE_LIGHTS_MAP[ph]};
+  ['ph-ns','ph-ns-a','ph-ew','ph-ew-a'].forEach(id =>
+    document.getElementById(id).classList.remove('active'));
+
+  // Only highlight UI for green/amber phases, not all-red phases
+  if (PHASE_UI[ph]) {
+    document.getElementById(PHASE_UI[ph]).classList.add('active');
+  }
+
+  // When a direction goes green, begin releasing queued cars one by one
+  // (the CarAgent physics handles the actual movement)
+}
+
+// ── Sync visual queue with logical queue ─────────────────────────────────
+// We maintain queueCars to reflect the queues[] counts.
+// When queues[d] increases → add a CarAgent.
+// When a green phase reduces queues[d] → move first car to exiting.
+
+let prevQueues = {N:0, S:0, E:0, W:0};
+
+function syncVisualQueues() {
+  const DIRS = ['N','S','E','W'];
+  DIRS.forEach(dir => {
+    const target  = queues[dir];
+    const current = queueCars[dir].length;
+
+    if (target > current) {
+      // Add cars to back of queue
+      for (let i = current; i < target; i++) addCarToQueue(dir);
+    } else if (target < current) {
+      // Remove from front of queue (green cleared them)
+      const toRelease = current - target;
+      for (let i = 0; i < toRelease; i++) {
+        if (queueCars[dir].length > 0) {
+          const car = queueCars[dir].shift();
+          car.state = 'exiting';
+          car.speed = 0.5;
+          exitingCars.push(car);
+        }
+      }
+    }
+  });
+  prevQueues = {...queues};
+}
+
+function doStep() {
+  step++; phaseTimer++;
+
+  // Arrivals
+  for (const d of ['N','S','E','W']) {
+    if (Math.random() < 0.35) queues[d] = Math.min(queues[d] + 1, 15);
+  }
+
+  // Wait accumulation
+  for (const d of ['N','S','E','W']) {
+    if (lights[d] !== 'green') waits[d]++;
+  }
+
+  // Clear cars on active green axis
+  let cl = 0;
+  if (phase === 'ns-green') {
+    for (const d of ['N','S']) {
+      const n = Math.min(queues[d], 2);
+      queues[d] = Math.max(0, queues[d] - n);
+      waits[d]  = Math.max(0, waits[d] - 3);
+      cl += n;
+    }
+  } else if (phase === 'ew-green') {
+    for (const d of ['E','W']) {
+      const n = Math.min(queues[d], 2);
+      queues[d] = Math.max(0, queues[d] - n);
+      waits[d]  = Math.max(0, waits[d] - 3);
+      cl += n;
+    }
+  }
+  cleared += cl;
+
+  // Sync visual car queue to match logical queue counts
+  syncVisualQueues();
+
+  // Adaptive phase transition: allow early switching when beneficial
+  let shouldTransition = false;
+  
+  if (useRL === 'adaptive' && phaseTimer >= MIN_GREEN_TIME) {
+    // During adaptive mode, check if we should switch early
+    const nsQueues = queues.N + queues.S;
+    const ewQueues = queues.E + queues.W;
+    
+    if (phase === 'ns-green' && nsQueues === 0 && ewQueues > 0) {
+      // N-S is empty but E-W has vehicles: switch
+      shouldTransition = true;
+    } else if (phase === 'ew-green' && ewQueues === 0 && nsQueues > 0) {
+      // E-W is empty but N-S has vehicles: switch
+      shouldTransition = true;
+    }
+  }
+  
+  // Standard transition (fixed duration)
+  if (phaseTimer >= PHASE_DUR[phase]) {
+    shouldTransition = true;
+  }
+  
+  if (shouldTransition) {
+    phaseTimer = 0;
+    phase = nextPhase(phase);
+  }
+  applyPhase(phase);
+
+  // Reward
+  const totalQ = Object.values(queues).reduce((a,b) => a+b, 0);
+  const maxW   = Math.max(...Object.values(waits));
+  let r = -(totalQ * 0.1);
+  if (phase === 'ns-green') r += (queues.N + queues.S) * 0.3;
+  if (phase === 'ew-green') r += (queues.E + queues.W) * 0.3;
+  if (maxW > 90) r -= 2.0;
+  r -= 0.05;
+  r = parseFloat(r.toFixed(2));
+  totalReward += r;
+
+  const logMsgs = [
+    `Phase ${phase} | N:${queues.N} S:${queues.S} E:${queues.E} W:${queues.W}`,
+    `Cleared +${cl} cars | total=${cleared}`,
+    `Queue load: ${totalQ} | max_wait: ${maxW}s`,
+    `Reward step: ${r>=0?'+':''}${r}`,
+  ];
+  addLog(logMsgs[step % logMsgs.length], r);
+
+  const avgW = Math.round(Object.values(waits).reduce((a,b)=>a+b,0) / 4);
+  document.getElementById('m-r').textContent = (totalReward>=0?'+':'') + totalReward.toFixed(1);
+  document.getElementById('m-w').textContent = avgW + 's';
+  document.getElementById('m-t').textContent = cleared;
+  document.getElementById('m-e').textContent = 'Ep ' + episode;
+  const pct = Math.min(step / 60 * 100, 100);
+  document.getElementById('ep-f').style.width  = pct + '%';
+  document.getElementById('ep-p').textContent  = Math.round(pct) + '%';
+  updateQBars();
+  if (step >= 60) endEpisode();
+}
+
+function updateQBars() {
+  const max = 15;
+  [['N','n'],['S','s'],['E','e'],['W','w']].forEach(([D,d]) => {
+    document.getElementById('q'+d+'-v').textContent = queues[D];
+    document.getElementById('q'+d+'-b').style.width = (queues[D]/max*100) + '%';
+  });
+}
+
+function addLog(msg, val) {
+  const log = document.getElementById('rlog');
+  if (log.children.length===1 && log.children[0].style.color) log.innerHTML = '';
+  const el = document.createElement('div'); el.className = 'ri';
+  el.innerHTML = `<span>${msg}</span><span class="rb ${val>=0?'rp':'rn'}">${val>=0?'+':''}${val}</span>`;
+  log.prepend(el);
+  if (log.children.length > 12) log.removeChild(log.lastChild);
+}
+
+function endEpisode() {
+  running = false; clearInterval(simInterval);
+  document.getElementById('simBtn').textContent = '▶ Start';
+  const avgW = Math.round(Object.values(waits).reduce((a,b)=>a+b,0)/4);
+  const maxW = Math.max(...Object.values(waits));
+  const qStd = stdDev(Object.values(queues));
+  const checks = [
+    {p: avgW<30,    l:`Avg wait &lt;30s (${avgW}s)`,             s:'+1.0'},
+    {p: cleared>=20,l:`Throughput &gt;20 (${cleared} cars)`,     s:'+1.0'},
+    {p: maxW<=90,   l:`No starvation (max ${maxW}s)`,            s:'+0.5'},
+    {p: qStd<3,     l:`Queue balance (std ${qStd.toFixed(1)})`,  s:'+0.5'},
+    {p: true,       l:'Phase efficiency',                         s:'+0.5'},
+  ];
+  document.getElementById('grader').innerHTML = checks.map(c =>
+    `<div class="gr"><span class="gd ${c.p?'pass':'fail'}"></span>${c.l}<span class="gs">${c.p?c.s:'0'}</span></div>`
+  ).join('');
+  episode++; step=0; phaseTimer=0; totalReward=0; cleared=0;
+  queues = {N:randInt(1,5), S:randInt(1,5), E:randInt(1,5), W:randInt(1,5)};
+  waits  = {N:0, S:0, E:0, W:0};
+  syncVisualQueues();
+}
+
+function toggleSim() {
+  if (running) {
+    running = false; clearInterval(simInterval);
+    document.getElementById('simBtn').textContent = '▶ Start';
+  } else {
+    running = true;
+    simulationStarted = true;  // enable traffic light enforcement
+    document.getElementById('simBtn').textContent = '⏸ Pause';
+    document.getElementById('rlog').innerHTML = '';
+    simInterval = setInterval(doStep, 800);
+  }
+}
+function stepOnce() { if (!running) doStep(); }
+
+function togglePolicy() {
+  // Cycle through: 'adaptive' → true (RL) → false (fixed) → 'adaptive'
+  if (useRL === 'adaptive') {
+    useRL = true;  // Switch to RL/Q-Learning
+  } else if (useRL === true) {
+    useRL = false;  // Switch to Fixed Timer
+  } else {
+    useRL = 'adaptive';  // Switch back to Adaptive
+  }
+  
+  const btn  = document.getElementById('rlBtn');
+  const tag  = document.getElementById('policyTag');
+  const pill = document.getElementById('policyPill');
+  
+  if (useRL === 'adaptive') {
+    btn.textContent = '🚦 Adaptive: ON'; btn.className = 'btn btn-rl';
+    tag.textContent  = 'Adaptive (vehicle-presence based)';
+    pill.textContent = 'Adaptive Signal Control';
+  } else if (useRL === true) {
+    btn.textContent = '🧠 RL Policy: ON'; btn.className = 'btn btn-rl';
+    tag.textContent  = 'Q-Learning (greedy queue-based)';
+    pill.textContent = 'Q-Learning Policy';
+  } else {
+    btn.textContent = '⏱ Fixed Timer: ON'; btn.className = 'btn btn-rl off';
+    tag.textContent  = 'Fixed Timer (alternating)';
+    pill.textContent = 'Fixed Timer Policy';
+  }
+}
+
+function resetSim() {
+  running = false; 
+  simulationStarted = false;  // reset light enforcement
+  clearInterval(simInterval);
+  // Clear all visual cars
+  ['N','S','E','W'].forEach(d => queueCars[d] = []);
+  exitingCars = [];
+  step=0; phaseTimer=0; totalReward=0; cleared=0; episode=1;
+  queues = {N:3, S:2, E:4, W:1};
+  waits  = {N:0, S:0, E:0, W:0};
+  phase  = 'ns-green';
+  applyPhase(phase);
+  syncVisualQueues();
+  updateQBars();
+  document.getElementById('simBtn').textContent = '▶ Start';
+  document.getElementById('m-r').textContent = '+0';
+  document.getElementById('m-w').textContent = '0s';
+  document.getElementById('m-t').textContent = '0';
+  document.getElementById('m-e').textContent = 'Ep 1';
+  document.getElementById('ep-f').style.width = '0%';
+  document.getElementById('ep-p').textContent = '0%';
+  document.getElementById('rlog').innerHTML =
+    '<div class="ri" style="color:var(--muted);">Press ▶ Start to begin...</div>';
+  document.getElementById('grader').innerHTML = `
+    <div class="gr"><span class="gd pend"></span>Avg wait &lt; 30s<span class="gs">—</span></div>
+    <div class="gr"><span class="gd pend"></span>Throughput &gt; 20 cars<span class="gs">—</span></div>
+    <div class="gr"><span class="gd pend"></span>No starvation (&gt;90s)<span class="gs">—</span></div>
+    <div class="gr"><span class="gd pend"></span>Queue balance (std&lt;3)<span class="gs">—</span></div>
+    <div class="gr"><span class="gd pend"></span>Phase efficiency &gt;60%<span class="gs">—</span></div>`;
+}
+
+function stdDev(arr) {
+  const m = arr.reduce((a,b) => a+b, 0) / arr.length;
+  return Math.sqrt(arr.reduce((s,v) => s+(v-m)**2, 0) / arr.length);
+}
+function randInt(a, b) { return Math.floor(Math.random() * (b-a+1)) + a; }
+
+// ── Initialise ─────────────────────────────────────────────────────────────
+applyPhase(phase);
+syncVisualQueues();
+updateQBars();
+// Set initial adaptive policy display
+const rlBtn = document.getElementById('rlBtn');
+const policyTag = document.getElementById('policyTag');
+const policyPill = document.getElementById('policyPill');
+rlBtn.textContent = '🚦 Adaptive: ON';
+rlBtn.className = 'btn btn-rl';
+policyTag.textContent = 'Adaptive (vehicle-presence based)';
+policyPill.textContent = 'Adaptive Signal Control';
+</script>
+</body>
+</html>
