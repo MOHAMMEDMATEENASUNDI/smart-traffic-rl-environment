@@ -1,0 +1,20 @@
+# TrafficRL — Python Dependencies
+
+# ── REQUIRED by openenv validate ──────────────────────────────────────────
+openenv-core>=0.2.0
+
+# ── Web server ────────────────────────────────────────────────────────────
+fastapi>=0.110.0
+uvicorn[standard]>=0.29.0
+pydantic>=2.0.0
+
+# ── Core ──────────────────────────────────────────────────────────────────
+numpy>=1.24.0
+
+# ── LLM APIs (optional — inference.py falls back to greedy without these) ─
+openai>=1.14.0
+anthropic>=0.20.0
+
+# ── HTTP client ───────────────────────────────────────────────────────────
+requests>=2.31.0
+python-multipart>=0.0.9
