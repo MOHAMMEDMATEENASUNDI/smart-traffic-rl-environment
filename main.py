@@ -297,6 +297,7 @@ def index():
 # ── Entry point ────────────────────────────────────────────────────────────
 def main():
     import uvicorn
+    port = int(os.environ.get("PORT", 7860))
     uvicorn.run("main:app", host="0.0.0.0", port=7860)
 
 if __name__ == "__main__":
