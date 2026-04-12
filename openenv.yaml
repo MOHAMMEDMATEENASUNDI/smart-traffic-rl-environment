@@ -15,7 +15,7 @@ server:
   app: app
   host: "0.0.0.0"
   port: 7860
-  entry_point: "server/app.py"
+  entry_point: "main.py"
 
 # ── Environment Details ────────────────────────────────────────────────────
 environment:
