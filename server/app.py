@@ -18,7 +18,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Import the FastAPI app from root server.py — NO changes needed there
-from server import app  # noqa: F401
+from main import app  # noqa: F401
 
 
 def main():
@@ -40,7 +40,7 @@ def main():
     print(f"[TrafficRL] Endpoints: POST /reset  POST /step  GET /state  GET /health", flush=True)
 
     uvicorn.run(
-        "server:app",           # points to root-level server.py → app
+        "main:app",           # points to root-level server.py → app
         host=host,
         port=port,
         workers=1,              # single worker — env is stateful
